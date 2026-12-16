@@ -6,6 +6,7 @@
 //! `Cargo.toml` identity parsing is the sole declared exception.
 
 pub mod discover;
+pub mod environment;
 pub mod layers;
 pub mod local;
 pub mod platform;
@@ -17,9 +18,12 @@ pub use discover::{
     DevfileDiscoverer, DevfileDiscovererCargo, DiscoveredBase, Discoverer,
     Scope, VcsDiscoverer, VcsDiscovererGit,
 };
+pub use environment::Environment;
 pub use layers::LayeredRoots;
 pub use local::{LocalStructure, local_root};
-pub use platform::{platform_root, sanitize_name};
+pub use platform::{
+    platform_root, platform_root_with_environment, sanitize_name,
+};
 pub use types::{
     DirectoryClass, DiscovererGenus, PartialRoots, Provenance,
     ResolutionError, ResolvedRoot, ResolvedRoots, validate_token,
@@ -81,6 +85,7 @@ pub struct Resolver {
     devfile: Option<Box<dyn DevfileDiscoverer>>,
     arguments: BTreeMap<DiscovererGenus, BTreeMap<String, String>>,
     env: Vec<(DirectoryClass, EnvShape, String)>,
+    environment: Option<Environment>,
 }
 
 /// What a declared environment value holds.
@@ -102,6 +107,7 @@ impl Clone for Resolver {
             devfile: self.devfile.as_ref().map(|dev| dev.clone_box()),
             arguments: self.arguments.clone(),
             env: self.env.clone(),
+            environment: self.environment.clone(),
         }
     }
 }
@@ -126,6 +132,7 @@ impl Resolver {
             devfile: None,
             arguments: BTreeMap::new(),
             env: Vec::new(),
+            environment: None,
         })
     }
 
@@ -217,6 +224,21 @@ impl Resolver {
             .entry(genus)
             .or_default()
             .insert(key.into(), value.into());
+        self
+    }
+
+    /// Assigns caller-supplied environment values governing
+    /// platform derivation and declared-variable capture.
+    ///
+    /// When assigned, the environment is authoritative: names
+    /// absent from it read as unset even when the live process
+    /// sets them, and nothing merges supplied and live values or
+    /// mutates the process environment. When never called,
+    /// resolution reads the live process environment. Subprocess
+    /// environments are never governed (see [`Environment`]).
+    #[must_use]
+    pub fn assign_environment(mut self, environment: Environment) -> Self {
+        self.environment = Some(environment);
         self
     }
 
@@ -321,6 +343,7 @@ impl Resolver {
             &self.application,
             class,
             self.distinct_directory_classes,
+            self.environment.as_ref(),
         )
     }
 
@@ -377,6 +400,12 @@ impl Resolver {
                     read.iter().find(|(name, _)| name == variable)
                 {
                     cached.clone()
+                } else if let Some(supplied) = &self.environment {
+                    // Supplied mode reads the map only (exact-case
+                    // keys); nothing falls back to the live process.
+                    let value = supplied.get(variable).cloned();
+                    read.push((variable.clone(), value.clone()));
+                    value
                 } else {
                     let value = std::env::var_os(variable);
                     #[cfg(test)]
