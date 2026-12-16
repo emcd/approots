@@ -226,13 +226,27 @@ fn run_git_status(
     // Blast-by-prefix catches future GIT_* redirects by default.
     // Revisit selective retention only when a consumer must pass one
     // specific GIT_* variable through deliberately.
-    for (key, _) in std::env::vars_os() {
+    let mut ceiling: Option<std::ffi::OsString> = None;
+    for (key, value) in std::env::vars_os() {
+        if key == "GIT_CEILING_DIRECTORIES" {
+            ceiling = Some(value);
+        }
         if key.to_string_lossy().starts_with("GIT_") {
             command.env_remove(&key);
         }
     }
     // Set after the blast: env-then-remove would unset it again.
     command.env("GIT_CONFIG_NOSYSTEM", "1");
+    // Deliberate narrowing-only passthrough: the ceiling bounds the
+    // upward search (fail toward absence) and cannot redirect it, so
+    // Git's own ceiling algorithm applies exactly as in a direct
+    // invocation. Revisit only alongside a new narrowing-only
+    // candidate; redirecting variables stay blasted. The value is
+    // the LIVE process value verbatim — a supplied `Environment`
+    // never feeds the subprocess.
+    if let Some(value) = ceiling {
+        command.env("GIT_CEILING_DIRECTORIES", value);
+    }
     // Attribute spawn failures before spawning: a missing start
     // directory also surfaces as ErrorKind::NotFound from the spawn
     // itself, so it must not be read as a missing executable.
