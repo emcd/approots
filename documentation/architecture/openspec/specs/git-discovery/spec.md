@@ -47,7 +47,7 @@ Git topology (`worktree_root`, `common_worktree_root`, `git_common_dir`) SHALL b
 
 ### Requirement: Hardened Git execution
 
-The library SHALL scrub ambient Git environment influence using a defined prefix-based policy, treat missing Git and failed commands as explicit outcomes, and define behavior for bare repositories and unusual common-directory layouts without trusting them silently. Prefix scrubbing is not isolation from arbitrary Git executable or configuration behavior: discovery is an observation, never an authorization.
+The library SHALL scrub ambient Git environment influence using a defined prefix-based policy, with one deliberate narrowing-only passthrough: `GIT_CEILING_DIRECTORIES`, when set in the live process, SHALL be re-applied verbatim to the child Git environment after scrubbing (including empty or relative entries), so upward repository search follows Git's own ceiling algorithm — the start directory itself is always checked, then ascent stops before entering the first ceiling-listed ancestor. A ceiling-forced cutoff SHALL be genuine discovery absence (flowing through the `Discovery` entry's absence action where a chain is assigned), never a failure outcome, and SHALL NOT convert an unsupported topology the ascent reaches before any ceiling boundary into absence; whichever the ascent reaches first (repository `.git`, submodule `.git` file, or ceiling boundary) decides. The passthrough SHALL be live-process-only: a caller-supplied resolution `Environment` never feeds subprocess environments, so ceiling values inside a supplied environment are inert. The library SHALL treat missing Git and failed commands as explicit outcomes, and define behavior for bare repositories and unusual common-directory layouts without trusting them silently. Prefix scrubbing is not isolation from arbitrary Git executable or configuration behavior: discovery is an observation, never an authorization.
 
 #### Scenario: Contaminated environment does not divert resolution
 
@@ -58,6 +58,36 @@ The library SHALL scrub ambient Git environment influence using a defined prefix
 
 - **WHEN** an application-namespaced override family is set alongside hostile `GIT_*` variables
 - **THEN** prefix-based scrubbing removes only the `GIT_*` influence and the whole application override family (every variable under the application's own prefix) remains in effect, without the library knowing any application's prefix.
+
+#### Scenario: Ceiling above the repository does not block discovery
+
+- **WHEN** discovery runs from a nested subdirectory with `GIT_CEILING_DIRECTORIES` naming an ancestor above the repository root
+- **THEN** discovery resolves the repository root normally, matching direct Git under the same scrub policy
+
+#### Scenario: Ceiling at the repository root hides it from deeper starts
+
+- **WHEN** discovery runs from a subdirectory below the repository root with the ceiling naming the repository root
+- **THEN** discovery reports genuine absence (ascent stops before entering the root), matching direct Git
+
+#### Scenario: Ceiling equal to the start directory still finds the repository
+
+- **WHEN** discovery runs with the ceiling naming the start directory itself, including when the start directory is the repository root
+- **THEN** discovery still resolves the repository, because the start directory is always checked and ascent continues above it
+
+#### Scenario: Intermediate ceiling stops the ascent
+
+- **WHEN** the ceiling names an ancestor of the start directory that lies below the repository root
+- **THEN** discovery reports genuine absence, matching direct Git
+
+#### Scenario: Linked worktree root versus nested starts under a ceiling
+
+- **WHEN** the ceiling names the linked worktree root and discovery starts at that root
+- **THEN** discovery resolves the worktree (start always checked); starting from a nested subdirectory under the same ceiling instead reports genuine absence
+
+#### Scenario: Submodule outcome follows ascent order
+
+- **WHEN** discovery starts at an absorbed submodule directory under a ceiling
+- **THEN** the submodule `.git` file is reached first and resolution returns `UnsupportedTopology`; starting below the submodule with the ceiling at the submodule root instead reports genuine absence before the `.git` file is reached
 
 ### Requirement: Optional Cargo identity validation
 
@@ -128,7 +158,7 @@ The library SHALL organize discoverers by a closed `DiscovererGenus` enum (initi
 
 ### Requirement: Git discoverer behind the generalized interface
 
-The library SHALL provide `VcsDiscovererGit`, implementing the existing hardened Git discovery contract (explicit working directory, prefix environment scrubbing, typed failure outcomes, identity validation) behind the discoverer interface, returning a single discovered base per discovery. There SHALL be no direct Git entry point beside the discoverer: registering `VcsDiscovererGit` is the caller's signal that Git discovery is wanted. A devfile discoverer SHALL act as both discoverer and validator: given a VCS base it validates that its marker files are present at that base and that the project identity inside matches the application name supplied through the discovery context (or an explicit expected-name argument); with no VCS discoverer registered it searches upward from the start directory for its marker and proposes the containing directory as the base (a registered VCS discoverer reporting genuine absence is not this case: the discovered tier is then absent and no standalone search runs). An identity mismatch SHALL be a typed error, never a fallthrough.
+The library SHALL provide `VcsDiscovererGit`, implementing the existing hardened Git discovery contract (explicit working directory, prefix environment scrubbing, typed failure outcomes, identity validation) behind the discoverer interface, returning a single discovered base per discovery. There SHALL be no direct Git entry point beside the discoverer: registering `VcsDiscovererGit` is the caller's signal that Git discovery is wanted. Git anchor-scope selection (local versus common worktree root) SHALL remain discoverer-internal state selected through the discoverer's `scope` argument; the scope type SHALL NOT be part of the generic framework interface — it SHALL be crate-private with no generic re-export (downstream scope selection uses the `SCOPE_*` constants through discoverer arguments), and generic resolution entries SHALL name discovery without a scope payload. A devfile discoverer SHALL act as both discoverer and validator: given a VCS base it validates that its marker files are present at that base and that the project identity inside matches the application name supplied through the discovery context (or an explicit expected-name argument); with no VCS discoverer registered it searches upward from the start directory for its marker and proposes the containing directory as the base (a registered VCS discoverer reporting genuine absence is not this case: the discovered tier is then absent and no standalone search runs). An identity mismatch SHALL be a typed error, never a fallthrough.
 
 #### Scenario: Git discoverer yields a single base
 
@@ -142,11 +172,11 @@ The library SHALL provide `VcsDiscovererGit`, implementing the existing hardened
 
 ### Requirement: Discovery state machine
 
-Discovery SHALL proceed by registered genera, in this order, after argument validation. (1) Arguments for every genus SHALL be validated and deserialized before any discoverer executes, covering every registered discoverer's effective bag including an implicitly empty bag when the caller supplied none: an argument bag for a genus with no registered discoverer, an unknown key, or an invalid value SHALL be a typed error at that point, and no discovery work SHALL have run. (2) With no discoverer registered, the discovered tier is absent. (3) With a VCS discoverer registered, it runs at the explicit start: a selected base proceeds to step (4); genuine absence of a repository means the discovered tier is absent and resolution falls through by precedence, and the devfile discoverer SHALL NOT then run a standalone search; executable-unavailable, command-failure, and unsupported-topology outcomes SHALL propagate as typed errors and SHALL NOT fall through to devfile search or platform roots. (4) With a base selected and a devfile discoverer registered, the devfile discoverer validates at that base only, under the Cargo identity requirement's typed outcomes. (5) With only a devfile discoverer registered, it runs its standalone upward search; a validated marker yields the base, and no marker means the discovered tier is absent. Registration of a discoverer is the only opt-in: argument bags never cause a discoverer to be treated as registered, and discoverers never execute for a resolution whose explicit-root tier already decided the result.
+When a `Discovery` entry is reached, discovery SHALL proceed by registered genera, in this order, after argument validation. Genuine absence then follows the reached entry's absence action under an assigned chain (rather than unconditional fallthrough); under the default chain the fallthrough scenarios below apply unchanged. (1) Arguments for every genus SHALL be validated and deserialized before any discoverer executes, covering every registered discoverer's effective bag including an implicitly empty bag when the caller supplied none: an argument bag for a genus with no registered discoverer, an unknown key, or an invalid value SHALL be a typed error at that point, and no discovery work SHALL have run. (2) With no discoverer registered, the discovered tier is absent. (3) With a VCS discoverer registered, it runs at the explicit start: a selected base proceeds to step (4); genuine absence of a repository means the discovered tier is absent and resolution follows the reached entry's absence action (default chain: falls through by precedence), and the devfile discoverer SHALL NOT then run a standalone search; executable-unavailable, command-failure, and unsupported-topology outcomes SHALL propagate as typed errors and SHALL NOT fall through to devfile search or platform roots. (4) With a base selected and a devfile discoverer registered, the devfile discoverer validates at that base only, under the Cargo identity requirement's typed outcomes. (5) With only a devfile discoverer registered, it runs its standalone upward search; a validated marker yields the base, and no marker means the discovered tier is absent. Registration of a discoverer is the only opt-in: argument bags never cause a discoverer to be treated as registered, and discoverers never execute for a resolution whose explicit-root tier already decided the result.
 
 #### Scenario: No discoverer means no discovery
 
-- **WHEN** a resolver with no discoverer registered resolves inside a checkout with no higher-precedence supplied root
+- **WHEN** a resolver with no discoverer registered resolves inside a checkout under the default chain with no higher-precedence supplied root
 - **THEN** the platform tier supplies the result and no discoverer executes.
 
 #### Scenario: Git failure never becomes a Cargo or platform fallback

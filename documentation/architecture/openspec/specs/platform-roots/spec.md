@@ -8,12 +8,32 @@ Platform-standard roots (XDG/macOS/Windows via a lower-level crate), the closed 
 
 ### Requirement: Platform-standard roots with preserved provenance
 
-The library SHALL resolve platform-standard configuration, state, cache, and data roots through an established lower-level crate, preserving its distinction between environment-overridden and computed-default provenance where available.
+The library SHALL resolve platform-standard roots through the `directories` provider (live mode) or through hand-derivation from a caller-supplied `Environment` (supplied mode), and SHALL report provenance honestly in both modes: `SysvarUserDirectory` only for a valid absolute Linux XDG override value, `DefaultUserDirectory` otherwise. In supplied mode the base and its provenance SHALL derive from the same supplied values (never one live read for the base and another for the label), and the provider SHALL NOT be consulted. Under a supplied environment, Linux SHALL apply the live XDG rules over snapshot values (present, non-empty, absolute `XDG_*_HOME` overrides; empty or relative values ignored in favor of the home-derived default); macOS SHALL derive from the supplied `HOME` (`Library/Application Support` for configuration/data/state, `Library/Caches` for cache); Windows SHALL derive configuration/data from supplied `APPDATA` and cache/state from supplied `LOCALAPPDATA`. Missing or non-absolute required inputs in supplied mode SHALL yield `Unavailable` rather than any live-environment or user-database consultation. The library SHALL NOT mutate the process environment around a provider call in either mode.
+
+#### Scenario: Supplied absolute XDG override reports Sysvar provenance
+
+- **WHEN** a supplied environment sets `XDG_STATE_HOME` to an absolute path on Linux
+- **THEN** the state root derives from that value with `SysvarUserDirectory` provenance, even if the live process sets a different `XDG_STATE_HOME`
+
+#### Scenario: Supplied empty environment yields Unavailable, not live fallback
+
+- **WHEN** resolution runs with `Environment::empty()` assigned
+- **THEN** platform resolution returns `Unavailable` for every class instead of consulting the live environment or the user database
+
+#### Scenario: From-process divergence is confined to non-environment sources
+
+- **WHEN** `HOME` is unset in the live process, no valid absolute XDG override covers the requested Linux class, and resolution runs under `Environment::from_process()` on Unix
+- **THEN** platform resolution reports `Unavailable` (the passwd fallback that live mode applies is not consulted under a supplied environment). With a valid XDG override for the class, or on macOS/Windows platform derivation from present values, parity with live mode holds exactly as scoped in the design; all values present in the process environment resolve identically to live mode
+
+#### Scenario: Relative supplied home never propagates
+
+- **WHEN** a supplied environment carries a relative `HOME` and no valid absolute XDG override
+- **THEN** platform resolution returns `Unavailable` instead of returning a relative root
 
 #### Scenario: Platform root carries provenance
 
 - **WHEN** a caller resolves the cache kind with no explicit or development root eligible
-- **THEN** the library returns the platform cache root with `SysvarUserDirectory` or `DefaultUserDirectory` provenance as reported by the underlying primitive.
+- **THEN** the library returns the platform cache root with `SysvarUserDirectory` or `DefaultUserDirectory` provenance from the single input set that produced the base (live sweep or supplied environment)
 
 ### Requirement: Propagation-safe normalization
 
@@ -68,16 +88,21 @@ The library SHALL report exactly one provenance value for every resolved root, d
 
 ### Requirement: Honest provider adapter
 
-The library SHALL obtain each platform root and its provenance from the same captured inputs, SHALL NOT infer provenance by path equality, and SHALL NOT label an opaque provider result `DefaultUserDirectory` when an environment variable may have overridden the provider's default. (An environment variable that merely inputs to computing a default, as `HOME`/`APPDATA` do on macOS/Windows, is not an override.) When the provider offers no root for a kind on a supported platform and this contract defines no mapping for that kind and platform, the library SHALL return a typed unavailable outcome or a documented fallback, never a fabricated path; missing-home behavior follows the same rule.
+Established platform crates may provide no state root on macOS/Windows, may transform application names, and commonly return paths without environment-versus-default origin. In live mode the library SHALL capture provider inputs once and derive the root and its provenance from that single capture, SHALL NOT infer origin by path equality, and SHALL NOT label an opaque provider result `DefaultUserDirectory` when the provider may have overridden it via environment. In supplied mode the library SHALL NOT consult the provider at all: bases SHALL be hand-derived from the supplied environment per the platform rules above, and provenance SHALL follow the same `SysvarUserDirectory`/`DefaultUserDirectory` rule over supplied values.
+
+#### Scenario: No double-read across modes
+
+- **WHEN** the live environment changes between provider construction and provenance labeling (live mode) or between supply and resolution (supplied mode)
+- **THEN** the returned root and its provenance still derive from one consistent input set, and the process environment is never mutated to force agreement
 
 #### Scenario: Missing state root is typed, not fabricated
 
-- **WHEN** the platform provider offers no state directory and no contract mapping covers that platform
-- **THEN** the library returns the typed unavailable outcome (or the documented fallback) and no invented path.
+- **WHEN** the applicable input set offers no state base (no valid home/known-folder result in live mode, no required supplied keys in supplied mode) and no contract mapping covers that platform
+- **THEN** the library returns the typed unavailable outcome (or the documented fallback), never an invented path, in either mode
 
 ### Requirement: Documented precedence
 
-The library SHALL apply the precedence `caller-supplied explicit root → declared environment value → eligible development/supplied-directory root → platform-standard root` and report which tier supplied each result. Without any declaration the chain is identical to the three-tier order.
+The library SHALL apply, by default, the precedence `caller-supplied explicit root → declared environment value → eligible development/supplied-directory root → platform-standard root` and report which tier supplied each result. Without any declaration the chain is identical to the three-tier order. A caller-assigned resolution chain (see `resolution-chain`) replaces this order; the default chain above is the precedence when none is assigned.
 
 #### Scenario: Explicit root wins with caller provenance
 
@@ -96,29 +121,29 @@ The library SHALL apply the precedence `caller-supplied explicit root → declar
 
 ### Requirement: State root resolves on Windows and macOS
 
-On Windows, the library SHALL base the state root on the platform's local application-data base (`{FOLDERID_LocalAppData}`). On macOS, the library SHALL base the state root on the platform's application-support base (`~/Library/Application Support`). In the standard layout — the free `platform_root` function, or a `Resolver` whose `distinct_directory_classes` option is unset — the validated application name is appended literally, as for every other class, so every `DirectoryClass` resolves on every supported platform.
+In **live mode**, the library SHALL base the state root on the platform provider's local application-data base on Windows (`{FOLDERID_LocalAppData}` via the provider) and application-support base on macOS (`~/Library/Application Support`). In **supplied mode**, Windows state SHALL derive from supplied `LOCALAPPDATA` and macOS state from supplied `HOME` (`Library/Application Support`), per the platform rules above. In both modes and in the standard layout — the free `platform_root` function (live) or its supplied-environment variant, or a `Resolver` whose `distinct_directory_classes` option is unset — the validated application name is appended literally, as for every other class, so every `DirectoryClass` resolves on every supported platform where its inputs exist.
 
 #### Scenario: State root on Windows
 
 - **WHEN** a caller resolves the state class on Windows through the platform tier in the standard layout
-- **THEN** the library returns an absolute path beneath the local application-data base, ending in the validated application name, with `DefaultUserDirectory` provenance.
+- **THEN** the library returns an absolute path beneath the local application-data base (live mode) or the supplied `LOCALAPPDATA` base (supplied mode), ending in the validated application name, with `DefaultUserDirectory` provenance.
 
 #### Scenario: State root on macOS
 
 - **WHEN** a caller resolves the state class on macOS through the platform tier in the standard layout
-- **THEN** the library returns an absolute path beneath `~/Library/Application Support`, ending in the validated application name, with `DefaultUserDirectory` provenance.
+- **THEN** the library returns an absolute path beneath the application-support base (live mode) or the supplied `HOME`-derived `Library/Application Support` base (supplied mode), ending in the validated application name, with `DefaultUserDirectory` provenance.
 
 #### Scenario: Platform classes may share one physical root
 
-- **WHEN** a caller resolves `State` and `Cache` on Windows, or `State`, `Configuration`, and `Data` on macOS, in the standard layout
+- **WHEN** a caller resolves `State` and `Cache` on Windows, or `State`, `Configuration`, and `Data` on macOS, in the standard layout (live mode or supplied mode with the required keys present)
 - **THEN** the aliased classes return the same physical root (base + application name), and the library makes no promise of per-kind physical isolation on the platform tier; consumers needing isolation supply distinct explicit roots or request distinct directory classes.
 
 #### Scenario: Distinct directory classes on request
 
-- **WHEN** a caller sets the resolver's `distinct_directory_classes` builder option and a resolution reaches the platform tier on Windows or macOS
-- **THEN** the library appends the class's segment beneath the application directory (`<base>/<application>/<class>`), so every class addresses a distinct directory. Explicit-root and development-tier results are unchanged by the option, provenance is unchanged, and the free `platform_root` function always uses the standard layout. On Linux the option has no effect — leaving Linux unchanged is the chosen policy (distinct XDG overrides could otherwise produce aliased bases there too) — and the standard layout applies everywhere when the option is unset.
+- **WHEN** a caller sets the resolver's `distinct_directory_classes` builder option and a resolution reaches the platform tier on Windows or macOS (live or supplied inputs)
+- **THEN** the library appends the class's segment beneath the application directory (`<base>/<application>/<class>`), so every class addresses a distinct directory. Explicit-root and development-tier results are unchanged by the option, provenance is unchanged, and the free `platform_root` function (and its supplied-environment variant) always uses the standard layout. On Linux the option has no effect — leaving Linux unchanged is the chosen policy (distinct XDG overrides could otherwise produce aliased bases there too) — and the standard layout applies everywhere when the option is unset.
 
 #### Scenario: Every class resolves on every supported platform
 
-- **WHEN** a caller resolves each of the four classes on Linux, Windows, or macOS with a resolvable home/provider configuration, in the standard layout
-- **THEN** each class returns an absolute path ending in the validated application name (typed unavailable remains possible only when the provider itself cannot be constructed, for example when no home directory exists).
+- **WHEN** a caller resolves each of the four classes on Linux, Windows, or macOS with resolvable inputs (a constructible provider configuration in live mode, or the required supplied keys present in supplied mode), in the standard layout
+- **THEN** each class returns an absolute path ending in the validated application name (typed unavailable remains possible only when the applicable inputs cannot be constructed, for example when no home/provider result exists live or required supplied keys are absent).
