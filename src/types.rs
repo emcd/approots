@@ -77,6 +77,86 @@ pub enum Provenance {
     AppvarBase,
 }
 
+/// A selectable resolution source, mirroring [`Provenance`] names
+/// for the sources a caller can choose.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EntrySource {
+    /// The per-call explicit argument (reports
+    /// [`Provenance::ExplicitDirectory`] when it wins).
+    ExplicitDirectory,
+    /// The declared exact-directory environment variable for the
+    /// class, when declared and set.
+    AppvarDirectory,
+    /// The declared layout-base environment variable for the
+    /// class, when declared and set.
+    AppvarBase,
+    /// Discovery through registered discoverers. Anchor scope
+    /// selection belongs to the discoverer, never to the entry.
+    Discovery,
+    /// The platform-standard root (reports
+    /// [`Provenance::SysvarUserDirectory`] or
+    /// [`Provenance::DefaultUserDirectory`] exactly as the
+    /// platform tier does today).
+    UserDirectory,
+}
+
+/// What chain evaluation does when an entry produces no candidate.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum AbsenceAction {
+    /// Proceed to the next entry.
+    #[default]
+    Continue,
+    /// Stop with [`ResolutionError::MissingEntry`].
+    Fail,
+}
+
+/// One ordered item of a resolution chain.
+///
+/// Policies govern absence only: a present-but-invalid candidate
+/// always produces its typed error when reached, under either
+/// action.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ResolverEntry {
+    /// The source this entry consults.
+    pub source: EntrySource,
+    /// The absence action for this entry.
+    pub absence: AbsenceAction,
+}
+
+impl ResolverEntry {
+    /// An entry with the default `Continue` absence action.
+    #[must_use]
+    pub const fn new(source: EntrySource) -> Self {
+        Self {
+            source,
+            absence: AbsenceAction::Continue,
+        }
+    }
+
+    /// An entry with an explicit absence action.
+    #[must_use]
+    pub const fn with_absence(
+        source: EntrySource,
+        absence: AbsenceAction,
+    ) -> Self {
+        Self { source, absence }
+    }
+}
+
+/// What happens when every chain entry continues.
+///
+/// Terminus is implicit at chain end; it is never an entry.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum Terminus {
+    /// No terminal root: exhaustion returns `Unavailable`.
+    #[default]
+    Absent,
+    /// Return this caller-supplied root at exhaustion. Its path
+    /// is shape-validated at reach; its provenance is trusted
+    /// caller input, returned as supplied.
+    Present(ResolvedRoot),
+}
+
 /// One resolved root together with its provenance.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ResolvedRoot {
@@ -267,6 +347,11 @@ pub enum ResolutionError {
     /// A second environment variable with the same shape was
     /// declared for one class.
     DuplicateEnvDeclaration(DirectoryClass),
+    /// A chain entry tagged `Fail` produced no candidate.
+    MissingEntry {
+        /// The entry that was absent.
+        source: EntrySource,
+    },
 }
 
 /// Refuses Windows drive-relative and root-relative shapes.
@@ -387,6 +472,10 @@ impl Display for ResolutionError {
             Self::DuplicateEnvDeclaration(class) => write!(
                 formatter,
                 "duplicate environment declaration for {class:?}"
+            ),
+            Self::MissingEntry { source } => write!(
+                formatter,
+                "required resolution entry is absent: {source:?}"
             ),
             Self::Unreadable(path) => {
                 write!(formatter, "cannot read {}", path.display())

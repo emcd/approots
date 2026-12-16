@@ -141,25 +141,28 @@ fn base_fills_when_exact_is_unset() {
 }
 
 #[test]
-fn invalid_unused_shape_still_refuses() {
+fn valid_exact_masks_malformed_unreached_base() {
     const DIR_VAR: &str = "APPROOTS_TEST_ENV_EXACT_OK";
     const BASE_VAR: &str = "APPROOTS_TEST_ENV_BASEVAR_BAD";
     const CASE: &str = "bad-shape";
     if is_child(CASE) {
-        // The exact value is valid and would win, but the malformed
-        // base must still refuse rather than stay silent.
-        let error = Resolver::new("fixture-app")
+        // Sequential reach validation: the valid exact entry wins
+        // and the malformed base entry is never reached, so its
+        // value never validates (supersedes the 0.4.1 barrier).
+        let expected = PathBuf::from(var(DIR_VAR));
+        let root = Resolver::new("fixture-app")
             .expect("resolver")
             .env_directory(DirectoryClass::State, DIR_VAR)
             .env_base(DirectoryClass::State, BASE_VAR)
             .resolve(DirectoryClass::State, None, None)
-            .expect_err("malformed base refused");
-        assert!(matches!(error, ResolutionError::RelativeStartDirectory(_)));
+            .expect("valid exact masks unreached malformed base");
+        assert_eq!(root.path, expected);
+        assert_eq!(root.provenance, Provenance::AppvarDirectory);
         return;
     }
     assert_child_ok(
         spawn_self(
-            "invalid_unused_shape_still_refuses",
+            "valid_exact_masks_malformed_unreached_base",
             CASE,
             &[
                 (DIR_VAR.to_string(), string(temp_dir("env-shape-ok"))),

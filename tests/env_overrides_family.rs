@@ -92,27 +92,29 @@ fn family_gap_prefers_exact_over_base() {
 }
 
 #[test]
-fn family_malformed_unused_shape_errors_at_barrier() {
+fn family_valid_exact_masks_malformed_unreached_base() {
     const DIR_VAR: &str = "APPROOTS_TEST_ENV_FAMBADDIR";
     const BASE_VAR: &str = "APPROOTS_TEST_ENV_FAMBADBASE";
     const CASE: &str = "fam-badshape";
     if is_child(CASE) {
         use approots::PartialRoots;
-        // The exact value is valid and would win, but a malformed
-        // base for the same gap still refuses at the family barrier.
-        let error = Resolver::new("fixture-app")
+        // Sequential reach validation within the gap: the valid
+        // exact wins, the malformed base is never reached.
+        let expected = PathBuf::from(var("APPROOTS_ENV_BASE"));
+        let bundle = Resolver::new("fixture-app")
             .expect("resolver")
             .env_directory(DirectoryClass::State, DIR_VAR)
             .env_base(DirectoryClass::State, BASE_VAR)
             .resolve_partially_explicit(&PartialRoots::default(), None)
-            .expect_err("malformed unused shape refused");
-        assert!(matches!(error, ResolutionError::RelativeStartDirectory(_)));
+            .expect("valid exact masks unreached malformed base");
+        assert_eq!(bundle.state.path, expected);
+        assert_eq!(bundle.state.provenance, Provenance::AppvarDirectory);
         return;
     }
     let exact = temp_dir("env-famgood");
     assert_child_ok(
         spawn_self(
-            "family_malformed_unused_shape_errors_at_barrier",
+            "family_valid_exact_masks_malformed_unreached_base",
             CASE,
             &[
                 ("APPROOTS_ENV_BASE".to_string(), string(exact.clone())),
@@ -380,15 +382,17 @@ fn shared_variable_supplies_two_classes() {
 }
 
 #[test]
-fn environment_barrier_runs_before_any_discovery() {
+fn earlier_gap_discovers_before_later_malformed_env() {
     const VAR: &str = "APPROOTS_TEST_ENV_BARRIER";
     const CASE: &str = "barrier";
     if is_child(CASE) {
         use approots::PartialRoots;
         let recorder = RecordingDiscoverer::default();
         let calls = recorder.calls.clone();
-        // State would discover cleanly, but the Cache gap's empty
-        // value must fail first — with zero discoverer invocations.
+        // Reach-ordered fills: Configuration and State gaps
+        // discover cleanly before the Cache gap's reached empty
+        // value refuses. Supersedes the former cross-gap barrier
+        // (zero invocations); no bundle is returned either way.
         let error = Resolver::new("fixture-app")
             .expect("resolver")
             .register_vcs(recorder)
@@ -400,16 +404,17 @@ fn environment_barrier_runs_before_any_discovery() {
             )
             .expect_err("empty gap env refused");
         assert!(matches!(error, ResolutionError::EmptyPath));
-        assert!(
-            calls.lock().expect("calls").is_empty(),
-            "barrier runs before any discovery"
+        assert_eq!(
+            calls.lock().expect("calls").len(),
+            2,
+            "Configuration and State gaps discover before Cache is reached"
         );
         return;
     }
     let start = temp_dir("env-barrier");
     assert_child_ok(
         spawn_self(
-            "environment_barrier_runs_before_any_discovery",
+            "earlier_gap_discovers_before_later_malformed_env",
             CASE,
             &[
                 ("APPROOTS_ENV_BASE".to_string(), string(start)),

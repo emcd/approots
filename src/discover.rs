@@ -118,8 +118,12 @@ pub trait DevfileDiscoverer: Discoverer {
 }
 
 /// Which checkout root the Git discoverer selects.
+///
+/// Crate-private by design: anchor selection is Git topology,
+/// exposed to callers only through the `SCOPE_*` argument
+/// constants, never through the generic framework interface.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Scope {
+pub(crate) enum Scope {
     /// The common worktree root shared by linked worktrees.
     Common,
     /// The current worktree root.
@@ -129,7 +133,7 @@ pub enum Scope {
 impl Scope {
     /// Parses a scope argument value.
     #[must_use]
-    pub fn parse(value: &str) -> Option<Self> {
+    pub(crate) fn parse(value: &str) -> Option<Self> {
         match value {
             "common" => Some(Self::Common),
             "local" => Some(Self::Local),

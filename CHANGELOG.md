@@ -7,6 +7,34 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+### Added
+
+- Configurable resolution chain: `Resolver::assign_resolver_entries`
+  and `Resolver::assign_terminus`, with `ResolverEntry`, `EntrySource`,
+  `AbsenceAction`, and `Terminus`. Entries execute in order; each
+  reached entry either supplies a root or is absent per its absence
+  action (`Continue` by default, or `Fail`).
+
+### Changed
+
+- **BREAKING**: `Scope` is no longer part of the public API (it is
+  crate-private); code naming `approots::Scope` must be updated.
+  The approved replacements are `Resolver::discoverer_argument` and
+  the `VcsDiscovererGit` `SCOPE_*` constants.
+  `ResolutionError::MissingEntry` is a new variant: downstream
+  exhaustive matches on `ResolutionError` need a new arm.
+- Default-chain ordering changed in enumerated cases: valid exact
+  environment directory plus malformed layout base plus invalid
+  discoverer arguments now returns the argument error instead of the
+  base error (the bundle still fails with a typed refusal); with
+  valid arguments, a valid exact directory now **succeeds** over a
+  malformed layout base, because the base entry is never reached —
+  the previous barrier refused that combination, and the malformed
+  base now errors only when its entry is actually reached. In
+  family resolution, argument validation and an earlier gap's
+  execution failure now precede a later gap's malformed environment
+  value, which is never reached.
+
 ## [0.4.1] - 2026-11-21
 
 ### Fixed

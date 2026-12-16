@@ -12,11 +12,12 @@ pub mod local;
 pub mod platform;
 pub mod types;
 
+mod chain;
 mod git;
 
 pub use discover::{
     DevfileDiscoverer, DevfileDiscovererCargo, DiscoveredBase, Discoverer,
-    Scope, VcsDiscoverer, VcsDiscovererGit,
+    VcsDiscoverer, VcsDiscovererGit,
 };
 pub use environment::Environment;
 pub use layers::LayeredRoots;
@@ -25,8 +26,9 @@ pub use platform::{
     platform_root, platform_root_with_environment, sanitize_name,
 };
 pub use types::{
-    DirectoryClass, DiscovererGenus, PartialRoots, Provenance,
-    ResolutionError, ResolvedRoot, ResolvedRoots, validate_token,
+    AbsenceAction, DirectoryClass, DiscovererGenus, EntrySource, PartialRoots,
+    Provenance, ResolutionError, ResolvedRoot, ResolvedRoots, ResolverEntry,
+    Terminus, validate_token,
 };
 
 #[cfg(test)]
@@ -76,6 +78,13 @@ pub fn supplied_root(
 ///
 /// Discovery is opt-in: only registered discoverers ever run, and only
 /// for resolutions the explicit-root tier has not already decided.
+///
+/// The former public `Scope` type is crate-private now; this
+/// compile-fail assertion pins that removal:
+///
+/// ```compile_fail
+/// let _scope: approots::Scope = todo!();
+/// ```
 #[derive(Debug)]
 pub struct Resolver {
     application: String,
@@ -86,6 +95,8 @@ pub struct Resolver {
     arguments: BTreeMap<DiscovererGenus, BTreeMap<String, String>>,
     env: Vec<(DirectoryClass, EnvShape, String)>,
     environment: Option<Environment>,
+    entries: Vec<ResolverEntry>,
+    terminus: Terminus,
 }
 
 /// What a declared environment value holds.
@@ -108,6 +119,8 @@ impl Clone for Resolver {
             arguments: self.arguments.clone(),
             env: self.env.clone(),
             environment: self.environment.clone(),
+            entries: self.entries.clone(),
+            terminus: self.terminus.clone(),
         }
     }
 }
@@ -133,6 +146,8 @@ impl Resolver {
             arguments: BTreeMap::new(),
             env: Vec::new(),
             environment: None,
+            entries: Self::default_chain(),
+            terminus: Terminus::Absent,
         })
     }
 
@@ -242,6 +257,44 @@ impl Resolver {
         self
     }
 
+    /// The chain executed when none is assigned: today's
+    /// precedence, every entry `Continue`.
+    fn default_chain() -> Vec<ResolverEntry> {
+        [
+            EntrySource::ExplicitDirectory,
+            EntrySource::AppvarDirectory,
+            EntrySource::AppvarBase,
+            EntrySource::Discovery,
+            EntrySource::UserDirectory,
+        ]
+        .into_iter()
+        .map(ResolverEntry::new)
+        .collect()
+    }
+
+    /// Replaces the resolution chain (entry order and per-entry
+    /// absence actions) for this resolver.
+    ///
+    /// The explicit argument to `resolve` is consulted only
+    /// through an `ExplicitDirectory` entry. An empty chain
+    /// reaches terminus immediately.
+    #[must_use]
+    pub fn assign_resolver_entries(
+        mut self,
+        entries: Vec<ResolverEntry>,
+    ) -> Self {
+        self.entries = entries;
+        self
+    }
+
+    /// Replaces the implicit chain terminus reached when every
+    /// entry continues (default [`Terminus::Absent`]).
+    #[must_use]
+    pub fn assign_terminus(mut self, terminus: Terminus) -> Self {
+        self.terminus = terminus;
+        self
+    }
+
     /// Declares an environment variable holding an exact directory
     /// for a class.
     ///
@@ -304,47 +357,25 @@ impl Resolver {
         explicit: Option<&Path>,
         start: Option<&Path>,
     ) -> Result<ResolvedRoot, ResolutionError> {
-        if let Some(explicit) = explicit {
+        // Explicit-first shortcut: the only path that skips
+        // capture and argument validation entirely.
+        if self.entries.first().map(|entry| entry.source)
+            == Some(EntrySource::ExplicitDirectory)
+            && let Some(explicit) = explicit
+        {
             return self.resolve_explicit(explicit, start);
         }
-        let captured = self.capture_env(std::slice::from_ref(&class))?;
-        // The environment barrier runs before argument validation;
-        // argument validation still runs when the environment wins.
-        let env_root = self.apply_env(class, start, &captured)?;
-        self.validate_arguments()?;
-        if let Some(root) = env_root {
-            return Ok(root);
-        }
-        self.resolve_tier(class, start)
-    }
-
-    /// Resolves one class past the explicit and environment tiers.
-    ///
-    /// The caller owns capture and argument validation; this runs
-    /// discovery from `start` when discoverers are registered and
-    /// otherwise falls back to the platform tier.
-    fn resolve_tier(
-        &self,
-        class: DirectoryClass,
-        start: Option<&Path>,
-    ) -> Result<ResolvedRoot, ResolutionError> {
-        if let Some(base) = self.run_discovery(start)? {
-            return local_root(
-                &ResolvedRoot {
-                    path: base.path,
-                    provenance: base.provenance,
-                },
-                class,
-                &self.application,
-                &self.structure,
-            );
-        }
-        crate::platform::platform_root_with_classes(
-            &self.application,
-            class,
-            self.distinct_directory_classes,
-            self.environment.as_ref(),
-        )
+        let captured = if self.entries.iter().any(|entry| {
+            matches!(
+                entry.source,
+                EntrySource::AppvarDirectory | EntrySource::AppvarBase
+            )
+        }) {
+            self.capture_env(std::slice::from_ref(&class))?
+        } else {
+            Vec::new()
+        };
+        self.execute_chain(class, explicit, start, &captured, false)
     }
 
     /// Captures the declared environment for the given classes.
@@ -442,75 +473,59 @@ impl Resolver {
         })
     }
 
-    /// Applies a captured environment value for one class, if any.
+    /// Builds the root for one captured shape of one class, when
+    /// that entry is reached.
     ///
-    /// An unset value reads as absent; a zero-length value is
-    /// malformed. Any other value validates exactly like the
-    /// matching explicit shape. When both shapes are declared, both
-    /// validate first and the exact directory wins; an invalid value
-    /// of either shape is a typed refusal rather than a fallback to
-    /// the other. Validation is a pure function of the captured
-    /// bytes, so re-applying one capture always agrees with itself.
-    fn apply_env(
+    /// Undeclared or unset reads as absent (`Ok(None)`); a
+    /// zero-length value is malformed. Any other value validates
+    /// exactly like the matching explicit shape. Validation is a
+    /// pure function of the captured bytes, so building from one
+    /// capture always agrees with itself. An entry a winning
+    /// earlier entry never reaches never builds — and never
+    /// validates — its value.
+    fn build_env_entry(
         &self,
         class: DirectoryClass,
+        shape: EnvShape,
         start: Option<&Path>,
         captured: &[(DirectoryClass, EnvShape, Option<OsString>)],
     ) -> Result<Option<ResolvedRoot>, ResolutionError> {
-        // Validate every declared value for the class before
-        // choosing: the winner never masks another shape's refusal.
-        let mut built: Vec<(EnvShape, ResolvedRoot)> = Vec::new();
-        for (_, shape, value) in captured
+        let Some(value) = captured
             .iter()
-            .filter(|(declared, _, _)| *declared == class)
-        {
-            let Some(value) = value.as_ref() else {
-                continue;
-            };
-            if value.is_empty() {
-                // Omissibility is not nullability: an explicitly
-                // set empty value is malformed, not absent. This
-                // catches accidental `VAR=` exports (for example
-                // from unset shell expansions without `set -u`)
-                // instead of silently falling through to another
-                // tier.
-                return Err(ResolutionError::EmptyPath);
-            }
-            let value = PathBuf::from(value);
-            match shape {
-                EnvShape::Directory => built.push((
-                    *shape,
-                    ResolvedRoot {
-                        path: self.joined_path(&value, start)?,
-                        provenance: Provenance::AppvarDirectory,
+            .find(|(declared, declared_shape, _)| {
+                *declared == class && *declared_shape == shape
+            })
+            .and_then(|(_, _, value)| value.as_ref())
+        else {
+            return Ok(None);
+        };
+        if value.is_empty() {
+            // Omissibility is not nullability: an explicitly set
+            // empty value is malformed, not absent. This catches
+            // accidental `VAR=` exports (for example from unset
+            // shell expansions without `set -u`) instead of
+            // silently falling through to another tier.
+            return Err(ResolutionError::EmptyPath);
+        }
+        let value = PathBuf::from(value);
+        Ok(Some(match shape {
+            EnvShape::Directory => ResolvedRoot {
+                path: self.joined_path(&value, start)?,
+                provenance: Provenance::AppvarDirectory,
+            },
+            EnvShape::Base => {
+                let base = self.joined_path(&value, start)?;
+                local_root(
+                    &ResolvedRoot {
+                        path: base,
+                        provenance: Provenance::AppvarBase,
                     },
-                )),
-                EnvShape::Base => {
-                    let base = self.joined_path(&value, start)?;
-                    built.push((
-                        *shape,
-                        local_root(
-                            &ResolvedRoot {
-                                path: base,
-                                provenance: Provenance::AppvarBase,
-                            },
-                            class,
-                            &self.application,
-                            &self.structure,
-                        )?,
-                    ));
-                },
-            }
-        }
-        // The exact directory outranks a layout base when both are
-        // usable; absence of both falls through to the next tier.
-        if let Some((_, root)) = built
-            .iter()
-            .find(|(shape, _)| *shape == EnvShape::Directory)
-        {
-            return Ok(Some(root.clone()));
-        }
-        Ok(built.into_iter().next().map(|(_, root)| root))
+                    class,
+                    &self.application,
+                    &self.structure,
+                )?
+            },
+        }))
     }
 
     /// Resolves a whole family with per-kind complete-or-missing roots.
@@ -584,33 +599,36 @@ impl Resolver {
             return Ok(bundle);
         }
         // Capture the declared environment once for the gap kinds
-        // only; `Some` kinds mask their declarations entirely.
+        // only, and only when the assigned chain consults env
+        // entries; `Some` kinds mask their declarations entirely.
         let gaps: Vec<DirectoryClass> = fields
             .iter()
             .zip(resolved.iter())
             .filter(|(_, slot)| slot.is_none())
             .map(|((class, _), _)| *class)
             .collect();
-        let captured = self.capture_env(&gaps)?;
-        // The environment barrier: every eligible gap value validates
-        // before any gap discovery or platform work runs. Invalid
-        // values are never masked by another kind's valid root.
-        for class in &gaps {
-            self.apply_env(*class, start, &captured)?;
-        }
-        // Argument validation runs even when the environment tier
-        // will supply gap roots.
+        let captured = if self.entries.iter().any(|entry| {
+            matches!(
+                entry.source,
+                EntrySource::AppvarDirectory | EntrySource::AppvarBase
+            )
+        }) {
+            self.capture_env(&gaps)?
+        } else {
+            Vec::new()
+        };
+        // Family phase order validates arguments unconditionally
+        // before fills (atomic-validator contract), ahead of any
+        // per-gap env value validation at reach.
         self.validate_arguments()?;
-        // Fill each gap from the shared capture: environment, then
-        // discovery, then platform. No recapture, no repeated
-        // argument validation.
+        // Fill each gap from the shared capture through the
+        // assigned chain. Env values validate when their entry is
+        // reached during that gap's execution.
         for ((class, _), slot) in fields.iter().zip(resolved.iter_mut()) {
             if slot.is_none() {
-                if let Some(root) = self.apply_env(*class, start, &captured)? {
-                    *slot = Some(root);
-                } else {
-                    *slot = Some(self.resolve_tier(*class, start)?);
-                }
+                *slot = Some(
+                    self.execute_chain(*class, None, start, &captured, true)?,
+                );
             }
         }
         let [configuration, state, cache, data] = resolved;
