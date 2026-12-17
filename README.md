@@ -8,10 +8,12 @@
 The `approots` library answers one question — *where should this application
 keep a given directory?* It resolves platform-standard locations on Linux,
 macOS, and Windows. It optionally accepts explicit paths, environment
-variables, and bases discovered from version control and development markers.
-The library only resolves candidate directories: it never creates, modifies, or
-deletes anything on the filesystem. Custom appendages can be joined to resolved
-paths.
+variables, bases discovered from version control and development markers, and a
+caller-supplied environment snapshot. Resolution order is configurable: the
+documented precedence chain below is the default, and callers may assign their
+own ordered chain with per-entry absence handling. The library only resolves
+candidate directories: it never creates, modifies, or deletes anything on the
+filesystem. Custom appendages can be joined to resolved paths.
 
 Followed conventions and standards include:
 - [Apple file-system conventions](https://developer.apple.com/documentation/foundation/using-the-file-system-effectively)
@@ -49,6 +51,14 @@ argument, declare a variable, register a discoverer, or leave the tier out
 entirely. The table reads top-down: where both environment shapes are
 declared, an exact directory outranks a base-derived directory.
 
+The tiers form the default resolution chain, and the chain itself is
+assignable with `assign_resolver_entries`: reorder or omit entries, require
+an entry with `AbsenceAction::Fail` (absence then returns a typed
+`MissingEntry` naming the source instead of falling through), and assign a
+fallback root with `assign_terminus`. Evaluation is sequential — once an
+entry produces a root, later entries are never consulted, so an unreached
+environment value or discoverer never validates or executes.
+
 ## Features
 
 - Platform directories: standard per-OS locations on Linux, macOS,
@@ -60,6 +70,18 @@ declared, an exact directory outranks a base-derived directory.
 - Opt-in environment overrides: declare an exact directory and/or a
   layout base per class and the library reads, validates, and reports
   them like any other tier, exact directory first.
+- Caller-supplied environment: resolve against an `Environment`
+  snapshot (`empty`/`from_process`, tweaked with `with`/`without`)
+  instead of the live process. The snapshot is authoritative for
+  platform derivation and declared-variable capture; subprocess
+  environments are never fed from it.
+- Configurable resolution chain: assign entry order and per-entry
+  absence actions (`Continue` or fail with `MissingEntry`), omit
+  tiers entirely, and provide a terminus fallback root.
+- Git ceiling honoring: discovery follows a live
+  `GIT_CEILING_DIRECTORIES` exactly like direct Git (the one
+  narrowing-only passthrough in an otherwise fully scrubbed child
+  environment).
 - Ordered directory bases: supply several candidate bases as
   one closed list and resolve them in precedence order. An
   unreadable entry is reported as an error rather than silently
@@ -115,6 +137,38 @@ platform-standard directories. The example above adds checkout discovery and
 one environment override on top — Git and `Cargo.toml` support are included,
 and other version-control systems plug into the same interface. See the
 crate-level documentation (`cargo doc --open approots`) for the full contract.
+
+Two further builder options cover controlled and custom resolution. A
+supplied `Environment` replaces live reads entirely (absence in the snapshot
+masks live values), which suits tests and embedded callers:
+
+```rust
+use approots::Environment;
+
+// Capture now, tweak, and resolve deterministically thereafter.
+let environment = Environment::from_process()
+    .with( "XDG_STATE_HOME", "/alt/state" )
+    .without( "HOME" );
+let resolved = Resolver::new( "myapp" )?
+    .assign_environment( environment )
+    .resolve( DirectoryClass::State, None, None )?;
+```
+
+An assigned chain replaces the default order; entries that lose never
+execute, and `Fail` turns absence into `MissingEntry`:
+
+```rust
+use approots::{AbsenceAction, EntrySource, ResolverEntry};
+
+// Discovery must succeed; the platform tier is never consulted.
+let resolved = Resolver::new( "myapp" )?
+    .register_vcs( VcsDiscovererGit )?
+    .assign_resolver_entries( vec![
+        ResolverEntry::with_absence(
+            EntrySource::Discovery, AbsenceAction::Fail ),
+    ] )
+    .resolve( DirectoryClass::State, None, Some( Path::new( "/src/myapp" ) ) )?;
+```
 
 ## Additional Badges
 
