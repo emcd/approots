@@ -7,13 +7,30 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-16
+
 ### Added
 
+- Caller-supplied `Environment` input: `Environment::empty` /
+  `from_process` construction with `with` / `without` tweaks,
+  `Resolver::assign_environment`, and `platform_root_with_environment`.
+  A supplied environment is authoritative over the live process for
+  platform derivation and declared-variable capture (absence masks
+  live values; no merging, no process-environment mutation); live
+  mode and subprocess environments are unchanged. Bounded parity
+  divergences in supplied mode: no passwd fallback on Unix,
+  hand-derived `APPDATA`/`LOCALAPPDATA` on Windows, and exact-case
+  name matching on every platform.
 - Configurable resolution chain: `Resolver::assign_resolver_entries`
   and `Resolver::assign_terminus`, with `ResolverEntry`, `EntrySource`,
   `AbsenceAction`, and `Terminus`. Entries execute in order; each
   reached entry either supplies a root or is absent per its absence
   action (`Continue` by default, or `Fail`).
+- Git discovery honors `GIT_CEILING_DIRECTORIES`: the live value is
+  re-applied verbatim after the `GIT_*` prefix scrub (a
+  narrowing-only passthrough), so upward search follows Git's own
+  ceiling algorithm and ceiling-forced absence is genuine absence.
+  All other `GIT_*` variables remain scrubbed.
 
 ### Changed
 
