@@ -8,7 +8,7 @@ Conventional config/state/cache/data locations relative to an explicit supplied 
 
 ### Requirement: Supplied-directory kind resolution
 
-The library SHALL resolve configuration, state, cache, and data locations relative to an explicitly caller-supplied directory without requiring a repository or marker.
+The library SHALL resolve configuration, state, cache, data, temporary, and execution locations relative to an explicitly caller-supplied directory without requiring a repository or marker.
 
 #### Scenario: Resolve beneath supplied directory
 

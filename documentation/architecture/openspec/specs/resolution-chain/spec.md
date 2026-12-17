@@ -8,7 +8,7 @@ Builder-assigned entry lists with per-entry absence actions, source/provenance m
 
 ### Requirement: Builder-assigned resolution chain
 
-The library SHALL let callers assign an ordered resolution chain to a `Resolver` via `assign_resolver_entries(Vec<ResolverEntry>)`, where each entry pairs an `EntrySource` with an `AbsenceAction`. Entry sources SHALL mirror provenance names for caller-selectable sources: `ExplicitDirectory` (the per-call explicit argument), `AppvarDirectory`, `AppvarBase`, `Discovery`, and `UserDirectory` (producing `SysvarUserDirectory` or `DefaultUserDirectory` exactly as the platform tier does today). `Discovery` entries SHALL carry no Git scope payload; local/common anchor selection remains a discoverer argument. When no chain is assigned, resolution SHALL execute the default chain — `ExplicitDirectory`, `AppvarDirectory`, `AppvarBase`, `Discovery`, `UserDirectory`, each `Continue` — preserving the fixed precedence before this capability except the enumerated sequential-evaluation deltas: unreached-invalid env masking (see `env-overrides`), and error ordering when both a reached malformed env value and invalid discoverer arguments are present (single resolve: env refusal first; valid exact plus malformed base plus invalid arguments: argument refusal, where the former barrier returned the base refusal). No broader byte-identical claim is made. The explicit argument SHALL be consulted only when an `ExplicitDirectory` entry is reached.
+The library SHALL let callers assign an ordered resolution chain to a `Resolver` via `assign_resolver_entries(Vec<ResolverEntry>)`, where each entry pairs an `EntrySource` with an `AbsenceAction`. Entry sources SHALL mirror provenance names for caller-selectable sources: `ExplicitDirectory` (the per-call explicit argument), `AppvarDirectory`, `AppvarBase`, `Discovery`, `UserDirectory` (producing `SysvarUserDirectory` or `DefaultUserDirectory` exactly as the user platform tier does today), and `SiteDirectory` (producing `SysvarSiteDirectory` or `DefaultSiteDirectory` exactly as the site platform tier does). `Discovery` entries SHALL carry no Git scope payload; local/common anchor selection remains a discoverer argument. When no chain is assigned, resolution SHALL execute the default chain — `ExplicitDirectory`, `AppvarDirectory`, `AppvarBase`, `Discovery`, `UserDirectory`, `SiteDirectory`, each `Continue` — preserving the fixed precedence before this capability except the enumerated sequential-evaluation deltas: unreached-invalid env masking (see `env-overrides`), error ordering when both a reached malformed env value and invalid discoverer arguments are present (single resolve: env refusal first; valid exact plus malformed base plus invalid arguments: argument refusal, where the former barrier returned the base refusal), and user-tier absence now reaching the terminal site entry instead of terminating (see `platform-roots`). No broader byte-identical claim is made. The explicit argument SHALL be consulted only when an `ExplicitDirectory` entry is reached.
 
 #### Scenario: Assigned order governs the winner
 
@@ -30,9 +30,14 @@ The library SHALL let callers assign an ordered resolution chain to a `Resolver`
 - **WHEN** a caller assigns a chain without `ExplicitDirectory` and passes an explicit root to `resolve`
 - **THEN** the explicit root is not consulted and the first reached entry decides
 
+#### Scenario: Omitting the site entry forbids site fallback
+
+- **WHEN** a caller assigns a chain ending at `UserDirectory` (no `SiteDirectory`) and resolves `Temporary` on Linux with no valid `TMPDIR`
+- **THEN** resolution reaches terminus with the terminal typed outcome instead of `/tmp`, because the site entry was never offered
+
 ### Requirement: Per-entry absence actions
 
-Each entry SHALL carry an `AbsenceAction` (`Continue` or `Fail`) governing absence only: `ExplicitDirectory` absent means no explicit argument; `AppvarDirectory`/`AppvarBase` absent means undeclared for the class or the declared value unset; `Discovery` absent means genuine absence; `UserDirectory` absent means `Unavailable`. `Continue` SHALL proceed to the next entry. `Fail` SHALL stop the chain with a typed `MissingEntry` error carrying the failing entry's `EntrySource`. Present-but-invalid candidates SHALL always produce their typed errors when reached, under either action, and SHALL NOT be treated as absence. Winning roots SHALL report the provenance they report under the default chain; the provenance vocabulary SHALL remain closed.
+Each entry SHALL carry an `AbsenceAction` (`Continue` or `Fail`) governing absence only: `ExplicitDirectory` absent means no explicit argument; `AppvarDirectory`/`AppvarBase` absent means undeclared for the class or the declared value unset; `Discovery` absent means genuine absence; `UserDirectory` absent means user-tier `Unavailable`; `SiteDirectory` absent means no site form for the class/platform or no valid site inputs. `Continue` SHALL proceed to the next entry. `Fail` SHALL stop the chain with a typed `MissingEntry` error carrying the failing entry's `EntrySource`. Present-but-invalid candidates SHALL always produce their typed errors when reached, under either action, and SHALL NOT be treated as absence. Winning roots SHALL report the provenance they report under the default chain; the provenance vocabulary SHALL remain closed.
 
 #### Scenario: Fail on absent explicit argument
 
@@ -53,6 +58,11 @@ Each entry SHALL carry an `AbsenceAction` (`Continue` or `Fail`) governing absen
 
 - **WHEN** the default chain exhausts with no terminus root (see terminus requirement) and the platform entry is unavailable
 - **THEN** resolution returns `Unavailable` for the class, as before this capability
+
+#### Scenario: Fail on absent site entry
+
+- **WHEN** the chain ends with `SiteDirectory` tagged `Fail` and the class has no site form (for example `Execution` on Linux) with every earlier entry continuing
+- **THEN** resolution returns `MissingEntry` naming `SiteDirectory` instead of the absent-terminus terminal error
 
 ### Requirement: Implicit terminus
 
@@ -75,7 +85,7 @@ The library SHALL let callers assign `assign_terminus(Terminus)`; terminus SHALL
 
 ### Requirement: Capture eligibility and validation ordering
 
-Declared-value capture SHALL occur at most once per resolve (once per family resolve for eligible gap kinds) under these rules: if the first entry is `ExplicitDirectory` and an explicit argument is present, it wins with no capture, no declaration checks, and no argument validation; otherwise, when the chain contains at least one `Appvar*` entry, declarations for the resolved class (single) or eligible gap kinds (family) are checked and values read once at capture — declaration errors preempt every entry evaluation, including a late `ExplicitDirectory` entry — and when the chain contains no `Appvar*` entry, capture never occurs and declaration problems never surface. Capture reads values only; it SHALL NOT validate values, execute discoverers, or select a tier. Discoverer-argument validation SHALL run exactly once per single resolve at the first trigger: a winning `Appvar*` candidate being accepted, a `Discovery` entry about to execute (preserving the discovery state machine whenever a `Discovery` entry is reached: validation before any discoverer executes, genus order, and absence-versus-failure semantics, after which genuine absence follows the entry's `AbsenceAction` rather than unconditional fallthrough), or a `UserDirectory` entry producing a root. Explicit wins SHALL NOT trigger it. Family resolution SHALL instead validate discoverer arguments unconditionally in its phase order (after capture, before gap fills; all-filled short-circuit excepted), preserving its atomic-validator contract.
+Declared-value capture SHALL occur at most once per resolve (once per family resolve for eligible gap kinds) under these rules: if the first entry is `ExplicitDirectory` and an explicit argument is present, it wins with no capture, no declaration checks, and no argument validation; otherwise, when the chain contains at least one `Appvar*` entry, declarations for the resolved class (single) or eligible gap kinds (family) are checked and values read once at capture — declaration errors preempt every entry evaluation, including a late `ExplicitDirectory` entry — and when the chain contains no `Appvar*` entry, capture never occurs and declaration problems never surface. Capture reads values only; it SHALL NOT validate values, execute discoverers, or select a tier. Discoverer-argument validation SHALL run exactly once per single resolve at the first trigger: a winning `Appvar*` candidate being accepted, a `Discovery` entry about to execute (preserving the discovery state machine whenever a `Discovery` entry is reached: validation before any discoverer executes, genus order, and absence-versus-failure semantics, after which genuine absence follows the entry's `AbsenceAction` rather than unconditional fallthrough), or a `UserDirectory` or `SiteDirectory` entry producing a root. Explicit wins SHALL NOT trigger it. Family resolution SHALL instead validate discoverer arguments unconditionally in its phase order (after capture, before gap fills; all-filled short-circuit excepted), preserving its atomic-validator contract.
 
 #### Scenario: Omitted explicit entry still captures env
 
@@ -101,6 +111,11 @@ Declared-value capture SHALL occur at most once per resolve (once per family res
 
 - **WHEN** the default chain runs with a valid env candidate and an invalid discoverer argument bag
 - **THEN** the argument refusal returns instead of the env root (baseline env-wins validation preserved)
+
+#### Scenario: Site production validates arguments
+
+- **WHEN** an assigned chain of `[SiteDirectory Continue]` (no `Discovery` entry, so no earlier trigger can fire) reaches site production for a class, and a registered discoverer's argument bag is invalid
+- **THEN** the argument refusal returns instead of the site root (site production is itself a platform-tier trigger, as user production is; under the default chain the earlier `Discovery` entry's validation would mask a missing site trigger)
 
 ### Requirement: Unreached entries never execute
 
