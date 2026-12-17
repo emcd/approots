@@ -29,6 +29,10 @@ pub struct LocalStructure {
     pub cache: std::path::PathBuf,
     /// Data segment (default `data`).
     pub data: std::path::PathBuf,
+    /// Temporary segment (default `temporary`).
+    pub temporary: std::path::PathBuf,
+    /// Execution segment (default `execution`).
+    pub execution: std::path::PathBuf,
 }
 
 impl Default for LocalStructure {
@@ -39,6 +43,8 @@ impl Default for LocalStructure {
             state: std::path::PathBuf::from("state"),
             cache: std::path::PathBuf::from("cache"),
             data: std::path::PathBuf::from("data"),
+            temporary: std::path::PathBuf::from("temporary"),
+            execution: std::path::PathBuf::from("execution"),
         }
     }
 }
@@ -57,6 +63,8 @@ impl LocalStructure {
             &self.state,
             &self.cache,
             &self.data,
+            &self.temporary,
+            &self.execution,
         ] {
             validate_relative_components(segment)?;
         }
@@ -69,6 +77,8 @@ impl LocalStructure {
             DirectoryClass::State => &self.state,
             DirectoryClass::Cache => &self.cache,
             DirectoryClass::Data => &self.data,
+            DirectoryClass::Temporary => &self.temporary,
+            DirectoryClass::Execution => &self.execution,
         }
     }
 }

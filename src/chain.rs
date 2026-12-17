@@ -29,6 +29,7 @@ impl Resolver {
         start: Option<&Path>,
         captured: &[(DirectoryClass, EnvShape, Option<OsString>)],
         args_already_validated: bool,
+        capture: &crate::platform::PlatformCapture,
     ) -> Result<ResolvedRoot, ResolutionError> {
         let mut args_validated = args_already_validated;
         for entry in &self.entries {
@@ -102,11 +103,36 @@ impl Resolver {
                     }
                 },
                 EntrySource::UserDirectory => {
-                    match crate::platform::platform_root_with_classes(
+                    match crate::platform::platform_user_root(
                         &self.application,
                         class,
                         self.distinct_directory_classes,
                         self.environment.as_ref(),
+                        capture,
+                    ) {
+                        Ok(root) => {
+                            if !args_validated {
+                                self.validate_arguments()?;
+                            }
+                            return Ok(root);
+                        },
+                        Err(ResolutionError::Unavailable(_)) => {
+                            if entry.absence == AbsenceAction::Fail {
+                                return Err(ResolutionError::MissingEntry {
+                                    source: entry.source,
+                                });
+                            }
+                        },
+                        Err(error) => return Err(error),
+                    }
+                },
+                EntrySource::SiteDirectory => {
+                    match crate::platform::platform_site_root(
+                        &self.application,
+                        class,
+                        self.distinct_directory_classes,
+                        self.environment.as_ref(),
+                        capture,
                     ) {
                         Ok(root) => {
                             if !args_validated {

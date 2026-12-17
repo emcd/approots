@@ -7,6 +7,43 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+### Added
+
+- Ephemeral directory classes `Temporary` (conventional temp
+  directory) and `Execution` (per-user runtime directory, lifetime
+  distinct from durable state), resolvable through every tier like
+  the durable classes.
+- Generalized site tier: `SysvarSiteDirectory` and
+  `DefaultSiteDirectory` provenance plus a terminal
+  `EntrySource::SiteDirectory` chain entry (appended to the default
+  chain after `UserDirectory`). Site roots derive per platform for
+  every class — XDG system lists and FHS locations on Linux,
+  `/Library/...` on macOS, `ProgramData` and `{SystemRoot}\Temp` on
+  Windows — in live and supplied modes. `platform_root` and
+  `platform_root_with_environment` resolve user tier then site tier.
+
+### Changed
+
+- **BREAKING**: `Provenance` gains `SysvarSiteDirectory` and
+  `DefaultSiteDirectory`; `EntrySource` gains `SiteDirectory`;
+  `DirectoryClass` gains `Temporary` and `Execution`;
+  `PartialRoots` (an input type supporting `Default`) and
+  `ResolvedRoots` (an output type with no `Default`) gain
+  `temporary`/`execution` fields, and `LocalStructure` gains
+  `temporary`/`execution` segment fields; input struct literals
+  must add the fields or spread `..Default::default()`.
+  Exhaustive matches need new arms.
+- Default-chain reach extension: user-tier absence now reaches
+  the site tier instead of terminating. A supplied empty
+  environment therefore resolves site constants on Linux/macOS
+  (previously `Unavailable` for every class); on Windows every
+  site row is input-derived, so supplied-empty still terminates
+  `Unavailable`, as does `Execution` wherever its runtime input
+  is absent or invalid. Family bundles now fail atomically with
+  `Unavailable(Execution)` when the Execution gap cannot fill
+  (for example Windows with no start) unless supplied explicitly
+  or via an earlier chain entry or present terminus.
+
 ## [0.5.0] - 2026-12-16
 
 ### Added

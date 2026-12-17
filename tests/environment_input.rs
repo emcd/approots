@@ -37,23 +37,71 @@ fn supplied_linux_xdg_override_reports_sysvar() {
 }
 
 #[test]
-fn supplied_empty_environment_is_unavailable() {
-    for class in [
-        DirectoryClass::Configuration,
-        DirectoryClass::State,
-        DirectoryClass::Cache,
-        DirectoryClass::Data,
-    ] {
-        let error = platform_root_with_environment(
+fn supplied_empty_environment_resolves_site_tier() {
+    // User tier derives nothing from an empty snapshot. Classes
+    // with site constants resolve them (Linux/macOS); Windows
+    // site rows are input-derived, so they stay unavailable, as
+    // does Execution everywhere.
+    let expected: [(DirectoryClass, Option<&str>); 6] =
+        if cfg!(target_os = "linux") {
+            [
+                (DirectoryClass::Configuration, Some("/etc/xdg/fixture-app")),
+                (DirectoryClass::State, Some("/var/lib/fixture-app")),
+                (DirectoryClass::Cache, Some("/var/cache/fixture-app")),
+                (DirectoryClass::Data, Some("/usr/local/share/fixture-app")),
+                (DirectoryClass::Temporary, Some("/tmp/fixture-app")),
+                (DirectoryClass::Execution, None),
+            ]
+        } else if cfg!(target_os = "macos") {
+            [
+                (
+                    DirectoryClass::Configuration,
+                    Some("/Library/Application Support/fixture-app"),
+                ),
+                (
+                    DirectoryClass::State,
+                    Some("/Library/Application Support/fixture-app"),
+                ),
+                (DirectoryClass::Cache, Some("/Library/Caches/fixture-app")),
+                (
+                    DirectoryClass::Data,
+                    Some("/Library/Application Support/fixture-app"),
+                ),
+                (DirectoryClass::Temporary, Some("/tmp/fixture-app")),
+                (DirectoryClass::Execution, None),
+            ]
+        } else {
+            [
+                (DirectoryClass::Configuration, None),
+                (DirectoryClass::State, None),
+                (DirectoryClass::Cache, None),
+                (DirectoryClass::Data, None),
+                (DirectoryClass::Temporary, None),
+                (DirectoryClass::Execution, None),
+            ]
+        };
+    for (class, expected_path) in expected {
+        let resolved = platform_root_with_environment(
             "fixture-app",
             class,
             Some(&Environment::empty()),
-        )
-        .expect_err("empty environment cannot derive a base");
-        assert!(
-            matches!(error, ResolutionError::Unavailable(_)),
-            "expected Unavailable for {class:?}, got {error:?}"
         );
+        match expected_path {
+            Some(path) => {
+                let root = resolved
+                    .unwrap_or_else(|_| panic!("site root for {class:?}"));
+                assert_eq!(root.path, PathBuf::from(path), "{class:?}");
+                assert_eq!(
+                    root.provenance,
+                    Provenance::DefaultSiteDirectory,
+                    "{class:?}"
+                );
+            },
+            None => assert!(
+                matches!(resolved, Err(ResolutionError::Unavailable(_))),
+                "expected Unavailable for {class:?}, got {resolved:?}"
+            ),
+        }
     }
 }
 
@@ -90,15 +138,31 @@ fn supplied_relative_xdg_is_ignored_to_home_default() {
 
 #[cfg(not(windows))]
 #[test]
-fn supplied_relative_home_is_unavailable() {
+fn supplied_relative_home_never_propagates() {
     let environment = supplied(&[("HOME", "relative-home")]);
+    // Execution has no site form: still unavailable overall.
     let error = platform_root_with_environment(
+        "fixture-app",
+        DirectoryClass::Execution,
+        Some(&environment),
+    )
+    .expect_err("execution without inputs is unavailable");
+    assert!(matches!(error, ResolutionError::Unavailable(_)));
+    // Durable classes fall to the site tier instead: the
+    // relative home never propagates into a returned path.
+    let state = platform_root_with_environment(
         "fixture-app",
         DirectoryClass::State,
         Some(&environment),
     )
-    .expect_err("relative supplied home must not propagate");
-    assert!(matches!(error, ResolutionError::Unavailable(_)));
+    .expect("site state root");
+    assert!(state.path.is_absolute());
+    assert_eq!(state.provenance, Provenance::DefaultSiteDirectory);
+    assert!(
+        !state.path.to_string_lossy().contains("relative-home"),
+        "relative home leaked into {}",
+        state.path.display()
+    );
 }
 
 #[cfg(target_os = "linux")]
@@ -413,7 +477,9 @@ fn family_gaps_share_one_supplied_value() {
         configuration: Some(complete.clone()),
         state: None,
         cache: None,
-        data: Some(complete),
+        data: Some(complete.clone()),
+        temporary: Some(complete.clone()),
+        execution: Some(complete),
     };
     let bundle = resolver
         .resolve_partially_explicit(&partial, None)
@@ -480,18 +546,20 @@ fn from_process_without_home_diverges_from_live_passwd_fallback() {
             DirectoryClass::State,
             Some(&supplied),
         );
-        match approots::platform_root("fixture-app", DirectoryClass::State) {
-            Ok(_) => {
-                // Live passwd fallback exists on this host: the
-                // supplied copy (HOME unset, no XDG) must refuse.
-                let error = supplied_root
-                    .expect_err("supplied mode never consults passwd");
-                assert!(matches!(error, ResolutionError::Unavailable(_)));
-            },
-            Err(_) => {
-                // No passwd entry available either: both refuse.
-                assert!(supplied_root.is_err());
-            },
+        // Supplied mode never consults the passwd database: with
+        // HOME unset and no XDG snapshot keys, the user tier is
+        // unavailable and the site tier supplies its constant —
+        // never the live passwd-derived home path.
+        let supplied_root =
+            supplied_root.expect("site tier supplies the state root");
+        assert_eq!(supplied_root.provenance, Provenance::DefaultSiteDirectory);
+        if let Ok(live) =
+            approots::platform_root("fixture-app", DirectoryClass::State)
+        {
+            assert_ne!(
+                supplied_root.path, live.path,
+                "supplied mode must not reuse the passwd-derived path"
+            );
         }
         return;
     }

@@ -266,6 +266,7 @@ impl Resolver {
             EntrySource::AppvarBase,
             EntrySource::Discovery,
             EntrySource::UserDirectory,
+            EntrySource::SiteDirectory,
         ]
         .into_iter()
         .map(ResolverEntry::new)
@@ -375,7 +376,14 @@ impl Resolver {
         } else {
             Vec::new()
         };
-        self.execute_chain(class, explicit, start, &captured, false)
+        self.execute_chain(
+            class,
+            explicit,
+            start,
+            &captured,
+            false,
+            &crate::platform::PlatformCapture::new(),
+        )
     }
 
     /// Captures the declared environment for the given classes.
@@ -574,12 +582,15 @@ impl Resolver {
             (DirectoryClass::State, partial.state.as_ref()),
             (DirectoryClass::Cache, partial.cache.as_ref()),
             (DirectoryClass::Data, partial.data.as_ref()),
+            (DirectoryClass::Temporary, partial.temporary.as_ref()),
+            (DirectoryClass::Execution, partial.execution.as_ref()),
         ];
         // Validate every supplied root first, through the explicit
         // tier exactly: shape, Windows ambient, relative join. No
         // gap-filling, environment capture, discovery, or argument
         // validation runs before this loop completes.
-        let mut resolved: [Option<ResolvedRoot>; 4] = [None, None, None, None];
+        let mut resolved: [Option<ResolvedRoot>; 6] =
+            [None, None, None, None, None, None];
         for ((_, field), slot) in fields.iter().zip(resolved.iter_mut()) {
             if let Some(path) = field {
                 *slot = Some(self.resolve_explicit(path, start)?);
@@ -589,12 +600,15 @@ impl Resolver {
             // All-filled: pure validation. The environment is never
             // captured or consulted, and arguments are never
             // validated.
-            let [configuration, state, cache, data] = resolved;
+            let [configuration, state, cache, data, temporary, execution] =
+                resolved;
             let bundle = ResolvedRoots {
                 configuration: configuration.expect("validated above"),
                 state: state.expect("validated above"),
                 cache: cache.expect("validated above"),
                 data: data.expect("validated above"),
+                temporary: temporary.expect("validated above"),
+                execution: execution.expect("validated above"),
             };
             return Ok(bundle);
         }
@@ -624,19 +638,25 @@ impl Resolver {
         // Fill each gap from the shared capture through the
         // assigned chain. Env values validate when their entry is
         // reached during that gap's execution.
+        // One lazy live capture serves every gap's reached
+        // platform tiers (no recapture per gap or entry).
+        let capture = crate::platform::PlatformCapture::new();
         for ((class, _), slot) in fields.iter().zip(resolved.iter_mut()) {
             if slot.is_none() {
-                *slot = Some(
-                    self.execute_chain(*class, None, start, &captured, true)?,
-                );
+                *slot = Some(self.execute_chain(
+                    *class, None, start, &captured, true, &capture,
+                )?);
             }
         }
-        let [configuration, state, cache, data] = resolved;
+        let [configuration, state, cache, data, temporary, execution] =
+            resolved;
         let bundle = ResolvedRoots {
             configuration: configuration.expect("filled above"),
             state: state.expect("filled above"),
             cache: cache.expect("filled above"),
             data: data.expect("filled above"),
+            temporary: temporary.expect("filled above"),
+            execution: execution.expect("filled above"),
         };
         Ok(bundle)
     }
@@ -935,7 +955,13 @@ mod env_capture_tests {
             .env_directory(DirectoryClass::State, STATE_VAR)
             .env_directory(DirectoryClass::Cache, STATE_VAR);
         let bundle = shared
-            .resolve_partially_explicit(&PartialRoots::default(), None)
+            .resolve_partially_explicit(
+                &PartialRoots {
+                    execution: Some(start.clone()),
+                    ..Default::default()
+                },
+                None,
+            )
             .expect("shared variable resolves");
         assert_eq!(bundle.state.provenance, Provenance::AppvarDirectory);
         assert_eq!(bundle.cache.provenance, Provenance::AppvarDirectory);

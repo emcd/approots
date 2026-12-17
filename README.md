@@ -19,12 +19,12 @@ Followed conventions and standards include:
 - [Apple file-system conventions](https://developer.apple.com/documentation/foundation/using-the-file-system-effectively)
 - [Windows Known Folders](https://learn.microsoft.com/en-us/windows/win32/shell/knownfolderid)
 - [XDG Base Directory Specification](https://specifications.freedesktop.org/basedir/latest/)
-<!-- TODO: Linux FHS, etc... for site-wide directories. -->
-
 ## Introduction
 
-A **directory class** is a kind of application-related directory, such as
-`Cache`, `Configuration`, `Data`, or `State`. Every resolution asks for one
+A **directory class** is a kind of application-related directory: the
+durable `Cache`, `Configuration`, `Data`, and `State` classes, plus the
+ephemeral `Temporary` (conventional temp directory) and `Execution`
+(per-user runtime directory) classes. Every resolution asks for one
 class at a time (or one of each, through a whole-family call), and the class
 decides which conventional location applies.
 
@@ -44,12 +44,27 @@ directory wins:
 | Declared environment variable, exact directory | the caller declared a variable holding a directory, and it is set | `AppvarDirectory` |
 | Declared environment variable, layout base | the caller declared a variable holding a base, and it is set | `AppvarBase` |
 | Discovery | a discoverer is registered | `Discovery` |
-| Platform default | always, as the fallback | `SysvarUserDirectory` or `DefaultUserDirectory` |
+| Platform user default | where the class and platform define a user form | `SysvarUserDirectory` or `DefaultUserDirectory` |
+| Platform site default | after the user tier, where the platform defines one | `SysvarSiteDirectory` or `DefaultSiteDirectory` |
 
-Only the platform tier is unconditional; every other tier is opt-in — pass an
+Only the platform tiers participate by default, and each is conditional on
+the class and platform defining that form; every other tier is opt-in — pass an
 argument, declare a variable, register a discoverer, or leave the tier out
 entirely. The table reads top-down: where both environment shapes are
 declared, an exact directory outranks a base-derived directory.
+
+The two platform tiers are conditional per class and platform. `Execution`
+has no platform form on Windows (unavailable at both platform tiers) and no
+site form anywhere, so a whole-family call there fails atomically with
+`Unavailable(Execution)` unless that gap is supplied explicitly, declared via
+environment, produced by an earlier chain entry, or covered by a present
+terminus. Explicit arguments, declared variables, and discovery still resolve
+`Execution` on Windows. For ephemeral candidates the library only derives
+paths: ownership, permission, and lifetime verification at use remain the
+caller's. Migrating whole-family callers: `PartialRoots` input literals must
+add the `temporary`/`execution` fields or spread `..Default::default()`;
+`ResolvedRoots` is an output type with no `Default` and always carries all
+six fields.
 
 The tiers form the default resolution chain, and the chain itself is
 assignable with `assign_resolver_entries`: reorder or omit entries, require
@@ -82,6 +97,13 @@ environment value or discoverer never validates or executes.
   `GIT_CEILING_DIRECTORIES` exactly like direct Git (the one
   narrowing-only passthrough in an otherwise fully scrubbed child
   environment).
+- Ephemeral classes and a site tier: `Temporary` and `Execution`
+  resolvable through explicit, environment, and discovery tiers on
+  every platform, plus site-wide platform roots
+  (`SysvarSiteDirectory`/`DefaultSiteDirectory`) reached after the
+  user tier — XDG system lists and FHS locations on Linux,
+  `/Library/...` on macOS, `ProgramData` on Windows. `Execution`
+  has no site form anywhere and no Windows platform form.
 - Ordered directory bases: supply several candidate bases as
   one closed list and resolve them in precedence order. An
   unreadable entry is reported as an error rather than silently

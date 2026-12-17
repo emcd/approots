@@ -69,7 +69,13 @@ fn family_gap_prefers_exact_over_base() {
             .expect("resolver")
             .env_base(DirectoryClass::State, BASE_VAR)
             .env_directory(DirectoryClass::State, DIR_VAR)
-            .resolve_partially_explicit(&PartialRoots::default(), None)
+            .resolve_partially_explicit(
+                &PartialRoots {
+                    execution: Some(exact.clone()),
+                    ..Default::default()
+                },
+                None,
+            )
             .expect("gap prefers exact");
         assert_eq!(bundle.state.path, exact);
         assert_eq!(bundle.state.provenance, Provenance::AppvarDirectory);
@@ -105,7 +111,13 @@ fn family_valid_exact_masks_malformed_unreached_base() {
             .expect("resolver")
             .env_directory(DirectoryClass::State, DIR_VAR)
             .env_base(DirectoryClass::State, BASE_VAR)
-            .resolve_partially_explicit(&PartialRoots::default(), None)
+            .resolve_partially_explicit(
+                &PartialRoots {
+                    execution: Some(expected.clone()),
+                    ..Default::default()
+                },
+                None,
+            )
             .expect("valid exact masks unreached malformed base");
         assert_eq!(bundle.state.path, expected);
         assert_eq!(bundle.state.provenance, Provenance::AppvarDirectory);
@@ -135,6 +147,7 @@ fn family_gap_fills_from_env() {
         let state = PathBuf::from(var("APPROOTS_ENV_BASE"));
         let partial = PartialRoots {
             state: None,
+            execution: Some(state.clone()),
             ..Default::default()
         };
         let bundle = Resolver::new("fixture-app")
@@ -173,7 +186,9 @@ fn family_all_filled_masks_env() {
             configuration: Some(complete.clone()),
             state: Some(complete.clone()),
             cache: Some(complete.clone()),
-            data: Some(complete),
+            data: Some(complete.clone()),
+            temporary: Some(complete.clone()),
+            execution: Some(complete),
         };
         let bundle = Resolver::new("fixture-app")
             .expect("resolver")
@@ -303,6 +318,7 @@ fn some_masks_malformed_same_kind_env() {
         let complete = PathBuf::from(var("APPROOTS_ENV_BASE"));
         let partial = PartialRoots {
             configuration: Some(complete.clone()),
+            execution: Some(complete.clone()),
             ..Default::default()
         };
         let bundle = Resolver::new("fixture-app")
@@ -359,7 +375,13 @@ fn shared_variable_supplies_two_classes() {
             .expect("resolver")
             .env_directory(DirectoryClass::State, VAR)
             .env_directory(DirectoryClass::Cache, VAR)
-            .resolve_partially_explicit(&PartialRoots::default(), None)
+            .resolve_partially_explicit(
+                &PartialRoots {
+                    execution: Some(shared.clone()),
+                    ..Default::default()
+                },
+                None,
+            )
             .expect("shared variable supplies both");
         assert_eq!(bundle.state.path, shared);
         assert_eq!(bundle.cache.path, shared);

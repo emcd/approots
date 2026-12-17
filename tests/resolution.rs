@@ -532,10 +532,14 @@ fn trailing_space_checkout_name_is_preserved() {
 fn xdg_provenance_comes_from_one_snapshot() {
     // Child mode: run the assertions under the spawned environment.
     if std::env::var("APPROOTS_XDG_CHILD").as_deref() == Ok("unavailable") {
-        assert!(matches!(
-            approots::platform_root("fixture-app", DirectoryClass::Cache),
-            Err(ResolutionError::Unavailable(_))
-        ));
+        // Relative HOME: the user tier is unavailable (never a
+        // propagated relative root); the site tier supplies its
+        // Linux constant instead.
+        let resolved =
+            approots::platform_root("fixture-app", DirectoryClass::Cache)
+                .expect("site cache root");
+        assert_eq!(resolved.path, PathBuf::from("/var/cache/fixture-app"));
+        assert_eq!(resolved.provenance, Provenance::DefaultSiteDirectory);
         return;
     }
     if std::env::var_os("APPROOTS_XDG_CHILD").is_some() {

@@ -5,15 +5,20 @@
 #![allow(dead_code)]
 
 use std::{
+    collections::BTreeMap,
     ffi::OsString,
     fs,
     path::{Path, PathBuf},
     process::Command,
-    sync::atomic::{AtomicUsize, Ordering},
+    sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    },
 };
 
 use approots::{
-    DevfileDiscovererCargo, DirectoryClass, DiscovererGenus, Resolver,
+    DevfileDiscovererCargo, DirectoryClass, DiscoveredBase, Discoverer,
+    DiscovererGenus, ResolutionError, Resolver, VcsDiscoverer,
     VcsDiscovererGit,
 };
 
@@ -180,4 +185,51 @@ pub fn var(name: &str) -> String {
 
 pub fn string(path: PathBuf) -> Option<OsString> {
     Some(path.into_os_string())
+}
+
+/// A VCS discoverer that requires `mode = strict`, counting its
+/// validations and executions so tests witness ordering.
+#[derive(Debug)]
+pub struct StrictVcs {
+    pub validations: Arc<AtomicUsize>,
+    pub executions: Arc<AtomicUsize>,
+}
+
+impl Discoverer for StrictVcs {
+    fn genus(&self) -> DiscovererGenus {
+        DiscovererGenus::Vcs
+    }
+}
+
+impl VcsDiscoverer for StrictVcs {
+    fn validate_args(
+        &self,
+        args: &BTreeMap<String, String>,
+    ) -> Result<(), ResolutionError> {
+        self.validations.fetch_add(1, Ordering::SeqCst);
+        match args.get("mode") {
+            Some(mode) if mode == "strict" => Ok(()),
+            _ => Err(ResolutionError::InvalidDiscovererArgument {
+                discoverer: "StrictVcs".to_string(),
+                key: "mode".to_string(),
+                value: args.get("mode").cloned().unwrap_or_default(),
+            }),
+        }
+    }
+
+    fn discover(
+        &self,
+        _start: &Path,
+        _args: &BTreeMap<String, String>,
+    ) -> Result<Option<DiscoveredBase>, ResolutionError> {
+        self.executions.fetch_add(1, Ordering::SeqCst);
+        Ok(None)
+    }
+
+    fn clone_box(&self) -> Box<dyn VcsDiscoverer> {
+        Box::new(StrictVcs {
+            validations: Arc::clone(&self.validations),
+            executions: Arc::clone(&self.executions),
+        })
+    }
 }

@@ -16,6 +16,11 @@ pub enum DirectoryClass {
     Cache,
     /// Durable application data.
     Data,
+    /// Conventional temporary directory (ephemeral).
+    Temporary,
+    /// Per-user runtime directory (ephemeral; lifetime distinct
+    /// from durable state).
+    Execution,
 }
 
 impl DirectoryClass {
@@ -27,6 +32,8 @@ impl DirectoryClass {
             Self::State => "state",
             Self::Cache => "cache",
             Self::Data => "data",
+            Self::Temporary => "temporary",
+            Self::Execution => "execution",
         }
     }
 }
@@ -70,6 +77,12 @@ pub enum Provenance {
     SysvarUserDirectory,
     /// Computed platform per-user default.
     DefaultUserDirectory,
+    /// Platform site-wide root influenced by a system environment
+    /// variable.
+    SysvarSiteDirectory,
+    /// Computed platform site-wide default (platform constant or
+    /// live known-folder default).
+    DefaultSiteDirectory,
     /// Exact directory read from a caller-declared environment variable.
     AppvarDirectory,
     /// Base for layout composition read from a caller-declared
@@ -98,6 +111,11 @@ pub enum EntrySource {
     /// [`Provenance::DefaultUserDirectory`] exactly as the
     /// platform tier does today).
     UserDirectory,
+    /// The platform site-wide root (reports
+    /// [`Provenance::SysvarSiteDirectory`] or
+    /// [`Provenance::DefaultSiteDirectory`] exactly as the site
+    /// platform tier does).
+    SiteDirectory,
 }
 
 /// What chain evaluation does when an entry produces no candidate.
@@ -181,6 +199,10 @@ pub struct PartialRoots {
     pub cache: Option<PathBuf>,
     /// Complete Data-class directory, when supplied.
     pub data: Option<PathBuf>,
+    /// Complete Temporary-class directory, when supplied.
+    pub temporary: Option<PathBuf>,
+    /// Complete Execution-class directory, when supplied.
+    pub execution: Option<PathBuf>,
 }
 
 /// A fully resolved family: one root per class.
@@ -194,6 +216,10 @@ pub struct ResolvedRoots {
     pub cache: ResolvedRoot,
     /// The resolved Data-class root.
     pub data: ResolvedRoot,
+    /// The resolved Temporary-class root.
+    pub temporary: ResolvedRoot,
+    /// The resolved Execution-class root.
+    pub execution: ResolvedRoot,
 }
 
 impl ResolvedRoot {
