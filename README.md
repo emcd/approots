@@ -5,20 +5,22 @@
 [![Package Version](https://img.shields.io/crates/v/approots)](https://crates.io/crates/approots/)
 [![Documentation](https://docs.rs/approots/badge.svg)](https://docs.rs/approots/)
 
-The `approots` library answers one question — *where should this application
-keep a given directory?* It resolves platform-standard locations on Linux,
-macOS, and Windows. It optionally accepts explicit paths, environment
-variables, bases discovered from version control and development markers, and a
-caller-supplied environment snapshot. Resolution order is configurable: the
-documented precedence chain below is the default, and callers may assign their
-own ordered chain with per-entry absence handling. The library only resolves
-candidate directories: it never creates, modifies, or deletes anything on the
-filesystem. Custom appendages can be joined to resolved paths.
+📁 **Resolves platform-standard application directories on Linux, macOS,
+and Windows.** The library answers one question — *where should this
+application keep a given directory?* It optionally accepts explicit paths,
+environment variables, bases discovered from version control and development
+markers, and a caller-supplied environment snapshot. Resolution order is
+configurable: the documented precedence chain below is the default, and
+callers may assign their own ordered chain with per-entry absence handling.
+The library only resolves candidate directories: it never creates, modifies,
+or deletes anything on the filesystem. Custom appendages can be joined to
+resolved paths.
 
 Followed conventions and standards include:
 - [Apple file-system conventions](https://developer.apple.com/documentation/foundation/using-the-file-system-effectively)
 - [Windows Known Folders](https://learn.microsoft.com/en-us/windows/win32/shell/knownfolderid)
 - [XDG Base Directory Specification](https://specifications.freedesktop.org/basedir/latest/)
+
 ## Introduction
 
 A **directory class** is a kind of application-related directory: the
@@ -61,10 +63,7 @@ environment, produced by an earlier chain entry, or covered by a present
 terminus. Explicit arguments, declared variables, and discovery still resolve
 `Execution` on Windows. For ephemeral candidates the library only derives
 paths: ownership, permission, and lifetime verification at use remain the
-caller's. Migrating whole-family callers: `PartialRoots` input literals must
-add the `temporary`/`execution` fields or spread `..Default::default()`;
-`ResolvedRoots` is an output type with no `Default` and always carries all
-six fields.
+caller's.
 
 The tiers form the default resolution chain, and the chain itself is
 assignable with `assign_resolver_entries`: reorder or omit entries, require
@@ -74,7 +73,7 @@ fallback root with `assign_terminus`. Evaluation is sequential — once an
 entry produces a root, later entries are never consulted, so an unreached
 environment value or discoverer never validates or executes.
 
-## Features
+## Key Features ⭐
 
 - Platform directories: standard per-OS locations on Linux, macOS,
   and Windows, reporting whether each came from the environment or a
@@ -112,10 +111,7 @@ environment value or discoverer never validates or executes.
   subdirectories beneath any resolved directory through one checked
   join.
 
-Custom layouts by directory class are supported; see
-[local structures](documentation/examples/local-structures.md).
-
-## Installation
+## Installation 📦
 
 Add the crate to your project:
 
@@ -123,11 +119,15 @@ Add the crate to your project:
 cargo add approots
 ```
 
-## Usage
+## Usage 💡
 
 `Resolver` follows the builder pattern: each option returns a configured
-resolver, ending in `resolve` for one class or `resolve_family` for
-the whole family at once.
+resolver, ending in `resolve` for one class or `resolve_family` for the
+whole family at once. The example below registers Git discovery and
+Cargo-marker validation, declares a `State` environment override that is
+looked up before discovery, and resolves the `State` class with no explicit
+path — the declared variable wins first, then discovery from the origin
+directory, then the platform-standard locations:
 
 ```rust
 use std::path::Path;
@@ -135,19 +135,14 @@ use approots::{
     DevfileDiscovererCargo, DirectoryClass, Resolver, VcsDiscovererGit,
 };
 
-// The builder accumulates one configured resolver.
-let resolved = Resolver::new( "myapp" )? // validates the application name
-    .register_vcs( VcsDiscovererGit )? // opt in to Git-based discovery
-    .register_devfile( DevfileDiscovererCargo )? // validate discovered Cargo roots
-    // Declare a State override looked up before discovery.
+let resolved = Resolver::new( "myapp" )?
+    .register_vcs( VcsDiscovererGit )?
+    .register_devfile( DevfileDiscovererCargo )?
     .env_directory( DirectoryClass::State, "MYAPP_STATE_DIRECTORY" )
     .resolve(
-        DirectoryClass::State, // the class to resolve
-        // No explicit path: try the declared environment first,
-        // then discover from the origin directory below,
-        // then fall back to platform-standard locations.
-        None, // no caller-supplied directory for this call
-        Some( Path::new( "/home/user/src/myapp" ) ), // where discovery starts
+        DirectoryClass::State,
+        None,
+        Some( Path::new( "/home/user/src/myapp" ) ),
     )?;
 
 println!( "{} {:?}", resolved.path.display( ), resolved.provenance );
@@ -157,17 +152,16 @@ Production use is the common case and needs no setup: with no discoverers
 registered and no variables declared, the same `resolve` call goes straight to
 platform-standard directories. The example above adds checkout discovery and
 one environment override on top — Git and `Cargo.toml` support are included,
-and other version-control systems plug into the same interface. See the
-crate-level documentation (`cargo doc --open approots`) for the full contract.
+and other version-control systems plug into the same interface.
 
-Two further builder options cover controlled and custom resolution. A
-supplied `Environment` replaces live reads entirely (absence in the snapshot
-masks live values), which suits tests and embedded callers:
+A supplied `Environment` replaces live reads entirely — absence in the
+snapshot masks live values — which suits tests and embedded callers. Capture
+the process environment once, tweak it, and resolve deterministically
+thereafter:
 
 ```rust
 use approots::Environment;
 
-// Capture now, tweak, and resolve deterministically thereafter.
 let environment = Environment::from_process()
     .with( "XDG_STATE_HOME", "/alt/state" )
     .without( "HOME" );
@@ -177,12 +171,12 @@ let resolved = Resolver::new( "myapp" )?
 ```
 
 An assigned chain replaces the default order; entries that lose never
-execute, and `Fail` turns absence into `MissingEntry`:
+execute, and `Fail` turns absence into `MissingEntry`. Here discovery must
+succeed and the platform tier is never consulted:
 
 ```rust
 use approots::{AbsenceAction, EntrySource, ResolverEntry};
 
-// Discovery must succeed; the platform tier is never consulted.
 let resolved = Resolver::new( "myapp" )?
     .register_vcs( VcsDiscovererGit )?
     .assign_resolver_entries( vec![
@@ -192,14 +186,13 @@ let resolved = Resolver::new( "myapp" )?
     .resolve( DirectoryClass::State, None, Some( Path::new( "/src/myapp" ) ) )?;
 ```
 
-## Additional Badges
+## Documentation 📚
 
-[![Last Commit](https://img.shields.io/github/last-commit/emcd/approots)](https://github.com/emcd/approots/)
-[![Copier](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/copier-org/copier/master/img/badge/badge-grayscale-inverted-border-orange.json)](https://github.com/copier-org/copier)
-[![pre-commit](https://img.shields.io/badge/pre--commit-enabled-brightgreen?logo=pre-commit)](https://github.com/pre-commit/pre-commit)
-[![Downloads](https://img.shields.io/crates/d/approots)](https://crates.io/crates/approots/)
+- [API documentation on docs.rs](https://docs.rs/approots)
+- [Local structures guide](https://github.com/emcd/approots/blob/master/documentation/examples/local-structures.md)
+- [Changelog](https://github.com/emcd/approots/blob/master/CHANGELOG.md)
 
-## Contribution
+## Contribution 🤝
 
 Contribution to this project is welcome! However, it must follow the [code of
 conduct](https://emcd.github.io/documentation-common/v1/sphinx-html/common/conduct.html)
@@ -213,6 +206,47 @@ improve the source code or documentation.
 For development guidance and standards, please see the [development
 guide](https://emcd.github.io/documentation-common/v1/sphinx-html/common/contribution.html).
 
-## License
+## Additional Indicia
+
+[![Last Commit](https://img.shields.io/github/last-commit/emcd/approots)](https://github.com/emcd/approots/)
+[![Copier](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/copier-org/copier/master/img/badge/badge-grayscale-inverted-border-orange.json)](https://github.com/copier-org/copier)
+[![pre-commit](https://img.shields.io/badge/pre--commit-enabled-brightgreen?logo=pre-commit)](https://github.com/pre-commit/pre-commit)
+[![Rust](https://img.shields.io/badge/language-Rust-orange?logo=rust)](https://www.rust-lang.org/)
+[![Downloads](https://img.shields.io/crates/d/approots)](https://crates.io/crates/approots/)
+
+## Other Projects by This Author 🌟
+
+* [agentmux](https://github.com/emcd/agentmux/) ([agentmux](https://crates.io/crates/agentmux) on crates.io)
+
+  📡 Provides **relays for inter-agent communication** and a single pane of glass for managing multiple agent harness sessions.
+* [cistella](https://github.com/emcd/cistella/) ([cistella](https://crates.io/crates/cistella) on crates.io)
+
+  🧺 A **sandboxing application** which **isolates agent sessions** via various technologies.
+* [nb-mcp-server](https://github.com/emcd/nb-mcp-server/) ([nb-mcp-server](https://crates.io/crates/nb-mcp-server) on crates.io)
+
+  📓 An MCP server for `nb` notebooks offering **LLM-friendly note-taking**.
+* [python-accretive](https://github.com/emcd/python-accretive/) ([accretive](https://pypi.org/project/accretive/) on PyPI)
+
+  🌌 A Python library package which provides **accretive data structures** - collections which can grow but never shrink.
+* [python-classcore](https://github.com/emcd/python-classcore/) ([classcore](https://pypi.org/project/classcore/) on PyPI)
+
+  🏭 A Python library package which provides **foundational class factories and decorators** for providing classes with attributes immutability and concealment and other custom behaviors.
+* [python-detextive](https://github.com/emcd/python-detextive/) ([detextive](https://pypi.org/project/detextive/) on PyPI)
+
+  🕵️ A Python library which provides consolidated text detection capabilities for reliable content analysis. Offers MIME type detection, character set detection, and line separator processing.
+* [python-dynadoc](https://github.com/emcd/python-dynadoc/) ([dynadoc](https://pypi.org/project/dynadoc/) on PyPI)
+
+  📝 A Python library package which bridges the gap between **rich annotations** and **automatic documentation generation** with configurable renderers and support for reusable fragments.
+* [python-falsifier](https://github.com/emcd/python-falsifier/) ([falsifier](https://pypi.org/project/falsifier/) on PyPI)
+
+  🎭 A very simple Python library package which provides a **base class for falsey objects** - objects that evaluate to `False` in boolean contexts.
+* [python-frigid](https://github.com/emcd/python-frigid/) ([frigid](https://pypi.org/project/frigid/) on PyPI)
+
+  🔒 A Python library package which provides **immutable data structures** - collections which cannot be modified after creation.
+* [python-ictr](https://github.com/emcd/python-ictr/) ([ictr](https://pypi.org/project/ictr/) on PyPI)
+
+  🖋️ **Non-Intrusive Debugging** - A Python library which provides flavored traces, configuration hierarchies, customized outputs, and ready-made recipes for logging and debug printing.
+
+## License 📄
 
 This project is licensed under the terms of the Apache-2.0 license.
