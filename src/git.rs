@@ -8,9 +8,9 @@ use std::{
 
 use crate::types::{GitCheckout, ResolutionError};
 
-/// Discovers checkout topology from an explicit start directory.
+/// Discovers checkout topology from an explicit origin directory.
 ///
-/// Relative `--git-common-dir` output resolves against `start`, the exact
+/// Relative `--git-common-dir` output resolves against `origin`, the exact
 /// working directory the Git subprocess runs in. The common worktree
 /// root comes from `git worktree list`, never from assuming the common
 /// directory's parent is its owner. This is private machinery for the
@@ -25,17 +25,17 @@ use crate::types::{GitCheckout, ResolutionError};
 /// [`ResolutionError::UnsupportedTopology`] for bare repositories,
 /// submodule layouts, and other unmodelled topologies.
 pub(crate) fn discover_checkout(
-    start: &Path,
+    origin: &Path,
 ) -> Result<GitCheckout, ResolutionError> {
-    if !start.is_absolute() {
+    if !origin.is_absolute() {
         return Err(ResolutionError::RelativeStartDirectory(
-            start.to_path_buf(),
+            origin.to_path_buf(),
         ));
     }
-    let worktree_root = rev_parse(start, "--show-toplevel")?;
-    let common_raw = rev_parse(start, "--git-common-dir")?;
+    let worktree_root = rev_parse(origin, "--show-toplevel")?;
+    let common_raw = rev_parse(origin, "--git-common-dir")?;
     let common_joined = if common_raw.is_relative() {
-        start.join(&common_raw)
+        origin.join(&common_raw)
     } else {
         common_raw
     };
@@ -61,7 +61,7 @@ pub(crate) fn discover_checkout(
         )));
     }
     let common_worktree_root =
-        main_worktree_root(start, &worktree_root, &git_common_dir)?;
+        main_worktree_root(origin, &worktree_root, &git_common_dir)?;
     Ok(GitCheckout {
         worktree_root,
         common_worktree_root,
@@ -76,11 +76,11 @@ pub(crate) fn discover_checkout(
 /// a separate Git directory it names the Git directory's parent, so a
 /// single-worktree checkout falls back to the current worktree root.
 fn main_worktree_root(
-    start: &Path,
+    origin: &Path,
     worktree_root: &Path,
     git_common_dir: &Path,
 ) -> Result<PathBuf, ResolutionError> {
-    let output = run_git(start, &["worktree", "list", "--porcelain", "-z"])?;
+    let output = run_git(origin, &["worktree", "list", "--porcelain", "-z"])?;
     // With -z every attribute line is NUL-terminated, so a pathname
     // containing a newline stays inside one segment; never split on
     // newlines here.
@@ -123,8 +123,8 @@ fn main_worktree_root(
 ///
 /// Only the trailing newline framing is stripped; pathname bytes
 /// (including trailing spaces and non-UTF8 names) pass through intact.
-fn rev_parse(start: &Path, flag: &str) -> Result<PathBuf, ResolutionError> {
-    let output = run_git_raw(start, &["rev-parse", flag])?;
+fn rev_parse(origin: &Path, flag: &str) -> Result<PathBuf, ResolutionError> {
+    let output = run_git_raw(origin, &["rev-parse", flag])?;
     let mut bytes = output.as_slice();
     // Git frames output with exactly one trailing LF; a preceding CR
     // belongs to the pathname on POSIX and is preserved.
@@ -164,24 +164,24 @@ fn path_from_bytes(bytes: &[u8]) -> Result<PathBuf, ResolutionError> {
 }
 
 /// Runs a Git command that must succeed, returning stdout bytes.
-fn run_git(start: &Path, args: &[&str]) -> Result<Vec<u8>, ResolutionError> {
-    let (status_success, stdout, stderr) = run_git_status(start, args)?;
+fn run_git(origin: &Path, args: &[&str]) -> Result<Vec<u8>, ResolutionError> {
+    let (status_success, stdout, stderr) = run_git_status(origin, args)?;
     if status_success {
         return Ok(stdout);
     }
-    Err(classify_failure(start, &stderr))
+    Err(classify_failure(origin, &stderr))
 }
 
 /// Runs a Git command, mapping spawn failure to `GitUnavailable`.
 fn run_git_raw(
-    start: &Path,
+    origin: &Path,
     args: &[&str],
 ) -> Result<Vec<u8>, ResolutionError> {
-    let (status_success, stdout, stderr) = run_git_status(start, args)?;
+    let (status_success, stdout, stderr) = run_git_status(origin, args)?;
     if status_success {
         return Ok(stdout);
     }
-    Err(classify_failure(start, &stderr))
+    Err(classify_failure(origin, &stderr))
 }
 
 /// Separates "not a repository" from every other Git failure.
@@ -189,13 +189,13 @@ fn run_git_raw(
 /// A directory Git recognizes (`--git-dir` succeeds) whose worktree
 /// query fails is bare (unsupported topology) or broken (a surfaced
 /// failure), never a silent "not a repository".
-fn classify_failure(start: &Path, stderr: &[u8]) -> ResolutionError {
+fn classify_failure(origin: &Path, stderr: &[u8]) -> ResolutionError {
     let message = String::from_utf8_lossy(stderr).trim().to_string();
-    if run_git_status(start, &["rev-parse", "--git-dir"])
+    if run_git_status(origin, &["rev-parse", "--git-dir"])
         .is_ok_and(|(success, _, _)| success)
     {
         let bare =
-            run_git_status(start, &["rev-parse", "--is-bare-repository"])
+            run_git_status(origin, &["rev-parse", "--is-bare-repository"])
                 .ok()
                 .filter(|(success, _, _)| *success)
                 .map(|(_, stdout, _)| {
@@ -205,24 +205,24 @@ fn classify_failure(start: &Path, stderr: &[u8]) -> ResolutionError {
         if bare {
             return ResolutionError::UnsupportedTopology(format!(
                 "bare repository at {}",
-                start.display()
+                origin.display()
             ));
         }
         return ResolutionError::GitFailed(message);
     }
     if message.contains("not a git repository") {
-        return ResolutionError::NotRepository(start.to_path_buf());
+        return ResolutionError::NotRepository(origin.to_path_buf());
     }
     ResolutionError::GitFailed(message)
 }
 
 /// Spawns Git with a scrubbed environment.
 fn run_git_status(
-    start: &Path,
+    origin: &Path,
     args: &[&str],
 ) -> Result<(bool, Vec<u8>, Vec<u8>), ResolutionError> {
     let mut command = Command::new("git");
-    command.args(args).current_dir(start);
+    command.args(args).current_dir(origin);
     // Blast-by-prefix catches future GIT_* redirects by default.
     // Revisit selective retention only when a consumer must pass one
     // specific GIT_* variable through deliberately.
@@ -247,13 +247,13 @@ fn run_git_status(
     if let Some(value) = ceiling {
         command.env("GIT_CEILING_DIRECTORIES", value);
     }
-    // Attribute spawn failures before spawning: a missing start
+    // Attribute spawn failures before spawning: a missing origin
     // directory also surfaces as ErrorKind::NotFound from the spawn
     // itself, so it must not be read as a missing executable.
-    if let Err(error) = std::fs::metadata(start) {
+    if let Err(error) = std::fs::metadata(origin) {
         return Err(ResolutionError::GitFailed(format!(
-            "start directory {}: {error}",
-            start.display()
+            "origin directory {}: {error}",
+            origin.display()
         )));
     }
     let output = command.output().map_err(|error| {

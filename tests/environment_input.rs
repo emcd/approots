@@ -482,7 +482,7 @@ fn family_gaps_share_one_supplied_value() {
         execution: Some(complete),
     };
     let bundle = resolver
-        .resolve_partially_explicit(&partial, None)
+        .resolve_family(&partial, None)
         .expect("family gaps share supplied value");
     assert_eq!(bundle.state.path, shared);
     assert_eq!(bundle.cache.path, shared);

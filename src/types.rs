@@ -285,7 +285,7 @@ fn receiver_is_verbatim(current: &std::ffi::OsStr) -> bool {
 /// Reports whether appending a segment needs a separator first.
 ///
 /// A separator is added unless the receiver is empty (where `push`
-/// semantics start the path with the segment) or already ends in one.
+/// semantics begin the path with the segment) or already ends in one.
 /// On Windows the trailing check is prefix-aware: inside a verbatim
 /// receiver only a trailing backslash counts as a separator, so a
 /// trailing forward slash still needs a backslash appended. Outside
@@ -323,7 +323,7 @@ pub(crate) struct GitCheckout {
 pub enum ResolutionError {
     /// A supplied path was empty.
     EmptyPath,
-    /// A start directory was not absolute.
+    /// An origin directory was not absolute.
     RelativeStartDirectory(PathBuf),
     /// A name failed the token grammar.
     InvalidName(String),
@@ -331,7 +331,7 @@ pub enum ResolutionError {
     GitUnavailable,
     /// A Git command failed for a reason other than absence of a repo.
     GitFailed(String),
-    /// The start directory is not inside a Git repository.
+    /// The origin directory is not inside a Git repository.
     NotRepository(PathBuf),
     /// A Git layout this crate does not model.
     UnsupportedTopology(String),
@@ -441,7 +441,7 @@ impl Display for ResolutionError {
             Self::EmptyPath => write!(formatter, "supplied path is empty"),
             Self::RelativeStartDirectory(path) => write!(
                 formatter,
-                "start directory {} is not absolute",
+                "origin directory {} is not absolute",
                 path.display()
             ),
             Self::InvalidName(name) => {

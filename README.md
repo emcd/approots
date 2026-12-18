@@ -126,7 +126,7 @@ cargo add approots
 ## Usage
 
 `Resolver` follows the builder pattern: each option returns a configured
-resolver, ending in `resolve` for one class or `resolve_partially_explicit` for
+resolver, ending in `resolve` for one class or `resolve_family` for
 the whole family at once.
 
 ```rust
@@ -144,7 +144,7 @@ let resolved = Resolver::new( "myapp" )? // validates the application name
     .resolve(
         DirectoryClass::State, // the class to resolve
         // No explicit path: try the declared environment first,
-        // then discover from the start directory below,
+        // then discover from the origin directory below,
         // then fall back to platform-standard locations.
         None, // no caller-supplied directory for this call
         Some( Path::new( "/home/user/src/myapp" ) ), // where discovery starts

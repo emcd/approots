@@ -26,7 +26,7 @@ impl Resolver {
         &self,
         class: DirectoryClass,
         explicit: Option<&Path>,
-        start: Option<&Path>,
+        origin: Option<&Path>,
         captured: &[(DirectoryClass, EnvShape, Option<OsString>)],
         args_already_validated: bool,
         capture: &crate::platform::PlatformCapture,
@@ -36,7 +36,7 @@ impl Resolver {
             match entry.source {
                 EntrySource::ExplicitDirectory => {
                     if let Some(explicit) = explicit {
-                        return self.resolve_explicit(explicit, start);
+                        return self.resolve_explicit(explicit, origin);
                     }
                     if entry.absence == AbsenceAction::Fail {
                         return Err(ResolutionError::MissingEntry {
@@ -48,7 +48,7 @@ impl Resolver {
                     if let Some(root) = self.build_env_entry(
                         class,
                         EnvShape::Directory,
-                        start,
+                        origin,
                         captured,
                     )? {
                         if !args_validated {
@@ -66,7 +66,7 @@ impl Resolver {
                     if let Some(root) = self.build_env_entry(
                         class,
                         EnvShape::Base,
-                        start,
+                        origin,
                         captured,
                     )? {
                         if !args_validated {
@@ -85,7 +85,7 @@ impl Resolver {
                         self.validate_arguments()?;
                         args_validated = true;
                     }
-                    if let Some(base) = self.run_discovery(start)? {
+                    if let Some(base) = self.run_discovery(origin)? {
                         return local_root(
                             &ResolvedRoot {
                                 path: base.path,

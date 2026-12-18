@@ -495,7 +495,7 @@ fn family_six_kind_and_execution_atomicity() {
         ..Default::default()
     };
     let bundle = supplied_resolver(witness_env())
-        .resolve_partially_explicit(&partial, None)
+        .resolve_family(&partial, None)
         .expect("six-kind bundle");
     assert_eq!(bundle.execution.path, execution);
     assert_eq!(bundle.execution.provenance, Provenance::ExplicitDirectory);
@@ -514,7 +514,7 @@ fn family_six_kind_and_execution_atomicity() {
     // key (Linux/macOS) or any key (Windows) — the Execution gap
     // cannot fill and the bundle fails atomically naming it.
     let error = supplied_resolver(witness_env())
-        .resolve_partially_explicit(&PartialRoots::default(), None)
+        .resolve_family(&PartialRoots::default(), None)
         .expect_err("execution gap fails the bundle");
     assert!(matches!(
         error,

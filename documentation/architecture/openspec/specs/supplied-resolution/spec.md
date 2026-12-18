@@ -31,12 +31,12 @@ The library SHALL return paths literally: no template or environment expansion, 
 
 ### Requirement: Stated relative-path base
 
-The caller-supplied explicit start directory SHALL be absolute. Ordinary relative inputs SHALL be joined against it before any absolute handling, never resolved through the ambient process working directory (which `std::path::absolute` would consult). Windows drive-relative and root-relative inputs that would consult ambient drive state SHALL be refused. (Consumers that today rely on cwd-based resolution pass their working directory as the explicit start directory and observe no change.)
+The caller-supplied explicit origin directory SHALL be absolute. Ordinary relative inputs SHALL be joined against it before any absolute handling, never resolved through the ambient process working directory (which `std::path::absolute` would consult). Windows drive-relative and root-relative inputs that would consult ambient drive state SHALL be refused. (Consumers that today rely on cwd-based resolution pass their working directory as the explicit origin directory and observe no change.)
 
 #### Scenario: Relative explicit path keeps its meaning
 
-- **WHEN** a caller supplies a relative explicit path together with an explicit start directory
-- **THEN** it resolves against that start directory, and changing the process working directory never changes what it names.
+- **WHEN** a caller supplies a relative explicit path together with an explicit origin directory
+- **THEN** it resolves against that origin directory, and changing the process working directory never changes what it names.
 
 #### Scenario: Local R&D tree resolves deterministically
 

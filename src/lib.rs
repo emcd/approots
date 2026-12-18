@@ -153,7 +153,10 @@ impl Resolver {
 
     /// Replaces the local structure mated onto discovered bases.
     #[must_use]
-    pub fn local_structure(mut self, structure: LocalStructure) -> Self {
+    pub fn assign_local_structure(
+        mut self,
+        structure: LocalStructure,
+    ) -> Self {
         self.structure = structure;
         self
     }
@@ -339,7 +342,7 @@ impl Resolver {
     /// explicit root, then declared environment value, then
     /// discovered root, then platform.
     ///
-    /// Relative explicit roots join against `start`. A caller-supplied
+    /// Relative explicit roots join against `origin`. A caller-supplied
     /// explicit root masks that class's declared variable entirely.
     /// Discovery runs only through registered discoverers; with none
     /// registered, an eligible resolution falls through to the
@@ -356,7 +359,7 @@ impl Resolver {
         &self,
         class: DirectoryClass,
         explicit: Option<&Path>,
-        start: Option<&Path>,
+        origin: Option<&Path>,
     ) -> Result<ResolvedRoot, ResolutionError> {
         // Explicit-first shortcut: the only path that skips
         // capture and argument validation entirely.
@@ -364,7 +367,7 @@ impl Resolver {
             == Some(EntrySource::ExplicitDirectory)
             && let Some(explicit) = explicit
         {
-            return self.resolve_explicit(explicit, start);
+            return self.resolve_explicit(explicit, origin);
         }
         let captured = if self.entries.iter().any(|entry| {
             matches!(
@@ -379,7 +382,7 @@ impl Resolver {
         self.execute_chain(
             class,
             explicit,
-            start,
+            origin,
             &captured,
             false,
             &crate::platform::PlatformCapture::new(),
@@ -495,7 +498,7 @@ impl Resolver {
         &self,
         class: DirectoryClass,
         shape: EnvShape,
-        start: Option<&Path>,
+        origin: Option<&Path>,
         captured: &[(DirectoryClass, EnvShape, Option<OsString>)],
     ) -> Result<Option<ResolvedRoot>, ResolutionError> {
         let Some(value) = captured
@@ -518,11 +521,11 @@ impl Resolver {
         let value = PathBuf::from(value);
         Ok(Some(match shape {
             EnvShape::Directory => ResolvedRoot {
-                path: self.joined_path(&value, start)?,
+                path: self.joined_path(&value, origin)?,
                 provenance: Provenance::AppvarDirectory,
             },
             EnvShape::Base => {
-                let base = self.joined_path(&value, start)?;
+                let base = self.joined_path(&value, origin)?;
                 local_root(
                     &ResolvedRoot {
                         path: base,
@@ -541,17 +544,17 @@ impl Resolver {
     /// Each `Some` value is a complete directory for its class,
     /// validated exactly like the explicit tier (absolute and
     /// non-empty; Windows ambient-dependent shapes refused; a
-    /// relative value joins against `start`, and relative with no
-    /// start is a typed error) and reported `ExplicitDirectory`, never
+    /// relative value joins against `origin`, and relative with no
+    /// origin is a typed error) and reported `ExplicitDirectory`, never
     /// composed further. A `Some` value beats that kind's declared
     /// environment variable, which is never read. Each `None` value
     /// runs the normal chain for its class, including the declared
-    /// environment tier: discovery from `start` when discoverers are
-    /// registered, otherwise the platform tier — a missing start
+    /// environment tier: discovery from `origin` when discoverers are
+    /// registered, otherwise the platform tier — a missing origin
     /// falls back to the environment tier when its value is
     /// absolute, otherwise to platform when the variable is unset,
     /// and never consults the ambient working directory. Malformed
-    /// values (relative with no `start`, ambient-dependent shapes,
+    /// values (relative with no `origin`, ambient-dependent shapes,
     /// zero-length) are typed refusals, never fallbacks. Validation
     /// runs in ordered phases: every
     /// `Some` field, then every eligible gap environment value, then
@@ -567,10 +570,10 @@ impl Resolver {
     /// arguments, identity mismatches, unsupported topologies, and
     /// unavailable platform roots, exactly as the per-kind path
     /// reports them.
-    pub fn resolve_partially_explicit(
+    pub fn resolve_family(
         &self,
         partial: &PartialRoots,
-        start: Option<&Path>,
+        origin: Option<&Path>,
     ) -> Result<ResolvedRoots, ResolutionError> {
         // Per-kind fields in fixed order; plain public fields, no
         // accessors.
@@ -593,7 +596,7 @@ impl Resolver {
             [None, None, None, None, None, None];
         for ((_, field), slot) in fields.iter().zip(resolved.iter_mut()) {
             if let Some(path) = field {
-                *slot = Some(self.resolve_explicit(path, start)?);
+                *slot = Some(self.resolve_explicit(path, origin)?);
             }
         }
         if resolved.iter().all(Option::is_some) {
@@ -644,7 +647,7 @@ impl Resolver {
         for ((class, _), slot) in fields.iter().zip(resolved.iter_mut()) {
             if slot.is_none() {
                 *slot = Some(self.execute_chain(
-                    *class, None, start, &captured, true, &capture,
+                    *class, None, origin, &captured, true, &capture,
                 )?);
             }
         }
@@ -704,17 +707,17 @@ impl Resolver {
     /// without a standalone devfile search.
     fn run_discovery(
         &self,
-        start: Option<&Path>,
+        origin: Option<&Path>,
     ) -> Result<Option<DiscoveredBase>, ResolutionError> {
         if self.vcs.is_none() && self.devfile.is_none() {
             return Ok(None);
         }
-        let Some(start) = start else {
+        let Some(origin) = origin else {
             return Ok(None);
         };
         if let Some(vcs) = &self.vcs {
             let bag = self.bag(DiscovererGenus::Vcs);
-            match vcs.discover(start, &bag)? {
+            match vcs.discover(origin, &bag)? {
                 Some(base) => {
                     if let Some(devfile) = &self.devfile {
                         devfile.validate_at_base(
@@ -734,7 +737,7 @@ impl Resolver {
             return Ok(None);
         };
         devfile.discover_standalone(
-            start,
+            origin,
             &self.bag(DiscovererGenus::Devfile),
             &self.application,
         )
@@ -748,45 +751,45 @@ impl Resolver {
     fn resolve_explicit(
         &self,
         explicit: &Path,
-        start: Option<&Path>,
+        origin: Option<&Path>,
     ) -> Result<ResolvedRoot, ResolutionError> {
         Ok(ResolvedRoot {
-            path: self.joined_path(explicit, start)?,
+            path: self.joined_path(explicit, origin)?,
             provenance: Provenance::ExplicitDirectory,
         })
     }
 
     /// Validates an explicit-shape path: absolute, or relative joined
-    /// against an absolute `start` with `..` preserved semantically.
+    /// against an absolute `origin` with `..` preserved semantically.
     fn joined_path(
         &self,
         explicit: &Path,
-        start: Option<&Path>,
+        origin: Option<&Path>,
     ) -> Result<PathBuf, ResolutionError> {
         if explicit.as_os_str().is_empty() {
             return Err(ResolutionError::EmptyPath);
         }
         // Windows ambient-dependent shapes are refused before the
         // ordinary-relative join, in either absoluteness branch: they
-        // must never silently join against the start.
+        // must never silently join against the origin.
         refuse_windows_ambient_shape(explicit)?;
         if explicit.is_absolute() {
             validate_root_shape(explicit)?;
             Ok(explicit.to_path_buf())
         } else {
-            let Some(start) = start else {
+            let Some(origin) = origin else {
                 return Err(ResolutionError::RelativeStartDirectory(
                     explicit.to_path_buf(),
                 ));
             };
-            if !start.is_absolute() {
+            if !origin.is_absolute() {
                 return Err(ResolutionError::RelativeStartDirectory(
-                    start.to_path_buf(),
+                    origin.to_path_buf(),
                 ));
             }
             // Preserve `..` semantically: lexical popping would
             // retarget paths through symlinked components.
-            Ok(start.join(explicit))
+            Ok(origin.join(explicit))
         }
     }
 }
@@ -829,7 +832,7 @@ mod env_capture_tests {
 
         fn discover(
             &self,
-            start: &Path,
+            origin: &Path,
             _args: &BTreeMap<String, String>,
         ) -> Result<Option<DiscoveredBase>, ResolutionError> {
             // Recorded alongside the call: all environment reads
@@ -838,9 +841,9 @@ mod env_capture_tests {
             self.calls
                 .lock()
                 .expect("calls")
-                .push((start.to_path_buf(), at));
+                .push((origin.to_path_buf(), at));
             Ok(Some(DiscoveredBase {
-                path: start.to_path_buf(),
+                path: origin.to_path_buf(),
                 provenance: Provenance::Discovery,
             }))
         }
@@ -888,7 +891,7 @@ mod env_capture_tests {
             .env(STATE_VAR, capture_dir(&unique, "state"))
             .env(CACHE_VAR, capture_dir(&unique, "cache"))
             .env(BOTH_VAR, capture_dir(&unique, "both"))
-            .env(START_VAR, capture_dir(&unique, "start"))
+            .env(START_VAR, capture_dir(&unique, "origin"))
             .output()
             .expect("spawn capture child");
         assert!(
@@ -906,8 +909,8 @@ mod env_capture_tests {
 
     fn child_body() {
         ENV_CAPTURE_READS.store(0, Ordering::SeqCst);
-        let start =
-            PathBuf::from(std::env::var_os(START_VAR).expect("start var"));
+        let origin =
+            PathBuf::from(std::env::var_os(START_VAR).expect("origin var"));
         let recorder = RecordingDiscoverer::default();
         let discovered = recorder.calls.clone();
         let resolver = Resolver::new("fixture-app")
@@ -919,7 +922,7 @@ mod env_capture_tests {
         // State and Cache gaps fill from the environment; the
         // remaining gaps run real discovery afterwards.
         let bundle = resolver
-            .resolve_partially_explicit(&PartialRoots::default(), Some(&start))
+            .resolve_family(&PartialRoots::default(), Some(&origin))
             .expect("family resolves");
         assert_eq!(bundle.state.provenance, Provenance::AppvarDirectory);
         assert_eq!(bundle.cache.provenance, Provenance::AppvarDirectory);
@@ -955,9 +958,9 @@ mod env_capture_tests {
             .env_directory(DirectoryClass::State, STATE_VAR)
             .env_directory(DirectoryClass::Cache, STATE_VAR);
         let bundle = shared
-            .resolve_partially_explicit(
+            .resolve_family(
                 &PartialRoots {
-                    execution: Some(start.clone()),
+                    execution: Some(origin.clone()),
                     ..Default::default()
                 },
                 None,

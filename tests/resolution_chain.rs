@@ -481,7 +481,7 @@ fn family_fail_entry_fails_bundle() {
         .expect("resolver")
         .assign_resolver_entries(vec![failing(EntrySource::Discovery)]);
     let error = resolver
-        .resolve_partially_explicit(&PartialRoots::default(), None)
+        .resolve_family(&PartialRoots::default(), None)
         .expect_err("family gap under Fail entry");
     assert!(matches!(
         error,
@@ -503,7 +503,7 @@ fn family_terminus_present_fills_gaps() {
             provenance: Provenance::ExplicitDirectory,
         }));
     let bundle = resolver
-        .resolve_partially_explicit(&PartialRoots::default(), None)
+        .resolve_family(&PartialRoots::default(), None)
         .expect("terminus fills every gap");
     assert_eq!(bundle.configuration.path, fallback);
     assert_eq!(bundle.state.path, fallback);
@@ -527,7 +527,7 @@ fn family_invalid_arguments_beat_reached_malformed_env() {
             Environment::empty().with("MYAPP_STATE_DIRECTORY", ""),
         );
     let error = resolver
-        .resolve_partially_explicit(&PartialRoots::default(), None)
+        .resolve_family(&PartialRoots::default(), None)
         .expect_err("family arguments validate before fills");
     assert!(matches!(
         error,
@@ -551,7 +551,7 @@ fn family_earlier_discovery_error_preempts_later_malformed_env() {
             Environment::empty().with("MYAPP_STATE_DIRECTORY", ""),
         );
     let error = resolver
-        .resolve_partially_explicit(&PartialRoots::default(), Some(&start))
+        .resolve_family(&PartialRoots::default(), Some(&start))
         .expect_err("earlier gap execution failure wins");
     assert!(matches!(error, ResolutionError::GitFailed(_)));
 }

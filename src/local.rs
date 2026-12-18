@@ -90,7 +90,7 @@ impl LocalStructure {
 /// segment is appended exactly once relative to the given base, even
 /// when the base itself ends in the application name. Bases must be
 /// absolute and non-empty, and on Windows must not use ambient
-/// drive-relative or root-relative shapes: with no explicit-start
+/// drive-relative or root-relative shapes: with no explicit-origin
 /// parameter, unresolved bases are typed refusals, not propagated
 /// relative roots. A `platform_root` result is a complete root, never
 /// a `local_root` base. Creates nothing. Valid bases are propagated

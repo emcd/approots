@@ -69,7 +69,7 @@ fn family_gap_prefers_exact_over_base() {
             .expect("resolver")
             .env_base(DirectoryClass::State, BASE_VAR)
             .env_directory(DirectoryClass::State, DIR_VAR)
-            .resolve_partially_explicit(
+            .resolve_family(
                 &PartialRoots {
                     execution: Some(exact.clone()),
                     ..Default::default()
@@ -111,7 +111,7 @@ fn family_valid_exact_masks_malformed_unreached_base() {
             .expect("resolver")
             .env_directory(DirectoryClass::State, DIR_VAR)
             .env_base(DirectoryClass::State, BASE_VAR)
-            .resolve_partially_explicit(
+            .resolve_family(
                 &PartialRoots {
                     execution: Some(expected.clone()),
                     ..Default::default()
@@ -153,7 +153,7 @@ fn family_gap_fills_from_env() {
         let bundle = Resolver::new("fixture-app")
             .expect("resolver")
             .env_directory(DirectoryClass::State, VAR)
-            .resolve_partially_explicit(&partial, None)
+            .resolve_family(&partial, None)
             .expect("family bundle");
         assert_eq!(bundle.state.path, state);
         assert_eq!(bundle.state.provenance, Provenance::AppvarDirectory);
@@ -193,7 +193,7 @@ fn family_all_filled_masks_env() {
         let bundle = Resolver::new("fixture-app")
             .expect("resolver")
             .env_directory(DirectoryClass::State, VAR)
-            .resolve_partially_explicit(&partial, None)
+            .resolve_family(&partial, None)
             .expect("all-filled bundle");
         assert_eq!(bundle.state.provenance, Provenance::ExplicitDirectory);
         return;
@@ -228,7 +228,7 @@ fn family_duplicate_declaration_fails_before_discovery() {
                 DirectoryClass::Cache,
                 "APPROOTS_TEST_ENV_BADGAP_TWO",
             )
-            .resolve_partially_explicit(&PartialRoots::default(), Some(&start))
+            .resolve_family(&PartialRoots::default(), Some(&start))
             .expect_err("duplicate gap declaration refused");
         assert!(matches!(error, ResolutionError::DuplicateEnvDeclaration(_)));
         return;
@@ -255,7 +255,7 @@ fn family_malformed_relative_without_start_errors() {
         let error = Resolver::new("fixture-app")
             .expect("resolver")
             .env_directory(DirectoryClass::Cache, VAR)
-            .resolve_partially_explicit(&PartialRoots::default(), None)
+            .resolve_family(&PartialRoots::default(), None)
             .expect_err("relative without start refused");
         assert!(matches!(error, ResolutionError::RelativeStartDirectory(_)));
         return;
@@ -287,7 +287,7 @@ fn family_argument_validation_runs_when_env_wins() {
                 "scope".to_string(),
                 "common".to_string(),
             )
-            .resolve_partially_explicit(&PartialRoots::default(), None)
+            .resolve_family(&PartialRoots::default(), None)
             .expect_err("orphan bag refused");
         assert!(matches!(
             error,
@@ -329,7 +329,7 @@ fn some_masks_malformed_same_kind_env() {
                 "APPROOTS_TEST_ENV_BADBASE",
             )
             .env_directory(DirectoryClass::State, STATE_VAR)
-            .resolve_partially_explicit(&partial, None)
+            .resolve_family(&partial, None)
             .expect("some masks same-kind env");
         assert_eq!(
             bundle.configuration.provenance,
@@ -375,7 +375,7 @@ fn shared_variable_supplies_two_classes() {
             .expect("resolver")
             .env_directory(DirectoryClass::State, VAR)
             .env_directory(DirectoryClass::Cache, VAR)
-            .resolve_partially_explicit(
+            .resolve_family(
                 &PartialRoots {
                     execution: Some(shared.clone()),
                     ..Default::default()
@@ -420,7 +420,7 @@ fn earlier_gap_discovers_before_later_malformed_env() {
             .register_vcs(recorder)
             .expect("register vcs")
             .env_directory(DirectoryClass::Cache, VAR)
-            .resolve_partially_explicit(
+            .resolve_family(
                 &PartialRoots::default(),
                 Some(&PathBuf::from(var("APPROOTS_ENV_BASE"))),
             )

@@ -86,4 +86,4 @@ A supplied `Environment` SHALL govern only resolution inputs (platform derivatio
 #### Scenario: Discovery hardening unaffected by supplied environment
 
 - **WHEN** resolution runs with a supplied environment while the live process carries a leaked `GIT_DIR`
-- **THEN** Git discovery still scrubs `GIT_DIR` from the child environment and binds the checkout of the explicit start directory
+- **THEN** Git discovery still scrubs `GIT_DIR` from the child environment and binds the checkout of the explicit origin directory

@@ -1,4 +1,4 @@
-//! Family (`resolve_partially_explicit`) resolution tests,
+//! Family (`resolve_family`) resolution tests,
 //! extracted from discovery.rs for file-size limits.
 
 mod common;
@@ -59,7 +59,7 @@ fn family_all_filled_validates_without_executing() {
     let (partial, paths) = filled_family("family-valid");
     let base = temp_dir("family-start");
     let bundle = resolver
-        .resolve_partially_explicit(&partial, Some(&base))
+        .resolve_family(&partial, Some(&base))
         .expect("all filled");
     for (root, path) in [
         (&bundle.configuration, &paths[0]),
@@ -99,7 +99,7 @@ fn family_gaps_fill_through_discovery() {
         execution: None,
     };
     let bundle = cargo_resolver("fixture-app")
-        .resolve_partially_explicit(&partial, Some(&leaf))
+        .resolve_family(&partial, Some(&leaf))
         .expect("gaps fill");
     assert_eq!(bundle.state.path, state);
     assert_eq!(bundle.state.provenance, Provenance::ExplicitDirectory);
@@ -133,7 +133,7 @@ fn family_gaps_without_start_fall_back_to_platform() {
     };
     let bundle = Resolver::new("fixture-app")
         .expect("resolver")
-        .resolve_partially_explicit(&partial, None)
+        .resolve_family(&partial, None)
         .expect("platform fallback");
     assert_eq!(bundle.state.path, state);
     for root in [&bundle.configuration, &bundle.cache, &bundle.data] {
@@ -148,7 +148,7 @@ fn family_gaps_without_start_fall_back_to_platform() {
         .register_devfile(DevfileDiscovererCargo)
         .expect("register devfile")
         .discoverer_argument(DiscovererGenus::Devfile, "bogus", "1")
-        .resolve_partially_explicit(&partial, None);
+        .resolve_family(&partial, None);
     assert!(matches!(
         outcome,
         Err(ResolutionError::InvalidDiscovererArgument { .. })
@@ -172,7 +172,7 @@ fn family_registered_discoverer_never_runs_without_start() {
         .expect("register vcs")
         .discoverer_argument(DiscovererGenus::Vcs, "mode", "strict");
     let bundle = resolver
-        .resolve_partially_explicit(
+        .resolve_family(
             &PartialRoots {
                 execution: Some(temp_dir("family-nostart-exec")),
                 ..Default::default()
@@ -228,7 +228,7 @@ fn family_invalid_some_fails_before_gap_filling() {
         execution: None,
     };
     assert!(matches!(
-        resolver.resolve_partially_explicit(&partial, Some(&base)),
+        resolver.resolve_family(&partial, Some(&base)),
         Err(ResolutionError::EmptyPath)
     ));
     assert_eq!(validations.load(Ordering::SeqCst), 0);
@@ -250,7 +250,7 @@ fn family_some_roots_are_used_literally() {
     };
     let bundle = Resolver::new("litrpg")
         .expect("resolver")
-        .resolve_partially_explicit(&partial, None)
+        .resolve_family(&partial, None)
         .expect("literal bundle");
     for root in [
         &bundle.configuration,

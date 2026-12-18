@@ -49,7 +49,7 @@ pub trait VcsDiscoverer: Discoverer {
         args: &BTreeMap<String, String>,
     ) -> Result<(), ResolutionError>;
 
-    /// Selects a base at an explicit start directory.
+    /// Selects a base at an explicit origin directory.
     ///
     /// Genuine absence of a repository is `Ok(None)`; execution
     /// failures and unsupported topologies are errors.
@@ -60,7 +60,7 @@ pub trait VcsDiscoverer: Discoverer {
     /// starts, execution failures, and unsupported topologies.
     fn discover(
         &self,
-        start: &Path,
+        origin: &Path,
         args: &BTreeMap<String, String>,
     ) -> Result<Option<DiscoveredBase>, ResolutionError>;
 
@@ -108,7 +108,7 @@ pub trait DevfileDiscoverer: Discoverer {
     /// starts, unreadable starts or markers, and identity mismatches.
     fn discover_standalone(
         &self,
-        start: &Path,
+        origin: &Path,
         args: &BTreeMap<String, String>,
         application: &str,
     ) -> Result<Option<DiscoveredBase>, ResolutionError>;
@@ -197,16 +197,16 @@ impl VcsDiscoverer for VcsDiscovererGit {
 
     fn discover(
         &self,
-        start: &Path,
+        origin: &Path,
         args: &BTreeMap<String, String>,
     ) -> Result<Option<DiscoveredBase>, ResolutionError> {
         let scope = Self::scope_of(args)?;
-        if !start.is_absolute() {
+        if !origin.is_absolute() {
             return Err(ResolutionError::RelativeStartDirectory(
-                start.to_path_buf(),
+                origin.to_path_buf(),
             ));
         }
-        match crate::git::discover_checkout(start) {
+        match crate::git::discover_checkout(origin) {
             Ok(checkout) => {
                 let (path, provenance) = match scope {
                     Scope::Common => {
@@ -301,21 +301,21 @@ impl DevfileDiscoverer for DevfileDiscovererCargo {
 
     fn discover_standalone(
         &self,
-        start: &Path,
+        origin: &Path,
         args: &BTreeMap<String, String>,
         application: &str,
     ) -> Result<Option<DiscoveredBase>, ResolutionError> {
-        if !start.is_absolute() {
+        if !origin.is_absolute() {
             return Err(ResolutionError::RelativeStartDirectory(
-                start.to_path_buf(),
+                origin.to_path_buf(),
             ));
         }
-        // A missing start is a typed error, not a silent search from
+        // A missing origin is a typed error, not a silent search from
         // wherever the nearest readable ancestor happens to be.
-        if fs::metadata(start).is_err() {
-            return Err(ResolutionError::Unreadable(start.to_path_buf()));
+        if fs::metadata(origin).is_err() {
+            return Err(ResolutionError::Unreadable(origin.to_path_buf()));
         }
-        let mut directory = start.to_path_buf();
+        let mut directory = origin.to_path_buf();
         // The physical form drives ancestry decisions; the semantic
         // form is what markers are read through and what is returned.
         let mut physical = fs::canonicalize(&directory)

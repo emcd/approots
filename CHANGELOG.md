@@ -33,6 +33,12 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
   `temporary`/`execution` segment fields; input struct literals
   must add the fields or spread `..Default::default()`.
   Exhaustive matches need new arms.
+- **BREAKING**: `Resolver::resolve_partially_explicit` is renamed
+  to `resolve_family`, and the `local_structure` builder is
+  renamed to `assign_local_structure`, matching the other
+  `assign_*` builders. The `start` parameter of `resolve`,
+  `resolve_family`, and the discoverer traits is renamed to
+  `origin` (parameter name only; calls are positional).
 - Default-chain reach extension: user-tier absence now reaches
   the site tier instead of terminating. A supplied empty
   environment therefore resolves site constants on Linux/macOS
@@ -41,7 +47,7 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
   `Unavailable`, as does `Execution` wherever its runtime input
   is absent or invalid. Family bundles now fail atomically with
   `Unavailable(Execution)` when the Execution gap cannot fill
-  (for example Windows with no start) unless supplied explicitly
+  (for example Windows with no origin) unless supplied explicitly
   or via an earlier chain entry or present terminus.
 
 ## [0.5.0] - 2026-12-16

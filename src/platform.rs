@@ -931,8 +931,7 @@ mod tests {
 
         reset_counts();
         let family = crate::Resolver::new("fixture-app").expect("resolver");
-        let _ = family
-            .resolve_partially_explicit(&crate::PartialRoots::default(), None);
+        let _ = family.resolve_family(&crate::PartialRoots::default(), None);
         let (captures, providers) = counts();
         assert_eq!(captures, 1, "family gaps share one capture");
         assert!(providers <= 1, "provider constructed at most once");

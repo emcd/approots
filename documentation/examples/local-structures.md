@@ -36,7 +36,7 @@ let structure = LocalStructure {
 };
 ```
 
-Pass it with `Resolver::local_structure`. Segments must be relative
+Pass it with `Resolver::assign_local_structure`. Segments must be relative
 component paths with no rooted, prefixed, or traversal components;
 anything else is a typed refusal.
 
