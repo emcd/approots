@@ -262,7 +262,7 @@ fn invalid_discoverer_arguments_are_typed_before_discovery() {
     let base = temp_dir("bad-args");
     let missing = base.join("does-not-exist");
     // An invalid scope value fails as an argument error even though
-    // the start directory would separately fail discovery: argument
+    // the origin directory would separately fail discovery: argument
     // validation precedes all discovery work.
     let outcome = git_resolver("fixture-app")
         .discoverer_argument(DiscovererGenus::Vcs, "scope", "bogus")
@@ -279,7 +279,7 @@ fn invalid_discoverer_arguments_are_typed_before_discovery() {
         },
         other => panic!("expected argument error, got {other:?}"),
     }
-    // An unknown key is rejected even with a valid start.
+    // An unknown key is rejected even with a valid origin.
     let repo = git_repo("bad-key");
     assert!(matches!(
         git_resolver("fixture-app")
@@ -433,7 +433,7 @@ fn invalid_devfile_bag_blocks_validated_vcs_discovery() {
 #[test]
 fn standalone_search_follows_physical_ancestry_through_dotdot() {
     // Markers at OUTER (matching) and OUTER/base/child (foreign),
-    // none at OUTER/base. The start OUTER/base/child/.. physically
+    // none at OUTER/base. The origin OUTER/base/child/.. physically
     // names OUTER/base, so the search must select OUTER — lexical
     // parent-stripping would select the descendant child marker.
     let outer = temp_dir("dotdot");
@@ -449,13 +449,13 @@ fn standalone_search_follows_physical_ancestry_through_dotdot() {
         "[package]\nname = \"foreign-app\"\nversion = \"0.1.0\"\n",
     )
     .expect("child manifest");
-    let start = child.join("..");
+    let origin = child.join("..");
     let resolved = cargo_resolver("fixture-app")
-        .resolve(DirectoryClass::State, None, Some(&start))
+        .resolve(DirectoryClass::State, None, Some(&origin))
         .expect("physical ancestry");
     assert_eq!(
         resolved.path,
-        start.join("..").join(".auxiliary/state/fixture-app"),
+        origin.join("..").join(".auxiliary/state/fixture-app"),
         "search must select the physical ancestor, not the lexical child"
     );
     assert_eq!(resolved.provenance, Provenance::Discovery);
@@ -554,13 +554,13 @@ fn standalone_search_follows_physical_ancestry_through_symlink() {
     .expect("child manifest");
     let link = outer.join("link");
     symlink(&child, &link).expect("symlink");
-    let start = link.join("..");
+    let origin = link.join("..");
     let resolved = cargo_resolver("fixture-app")
-        .resolve(DirectoryClass::State, None, Some(&start))
+        .resolve(DirectoryClass::State, None, Some(&origin))
         .expect("physical ancestry through symlink");
     assert_eq!(
         resolved.path,
-        start.join("..").join(".auxiliary/state/fixture-app"),
+        origin.join("..").join(".auxiliary/state/fixture-app"),
         "search must follow the symlink to the physical ancestor"
     );
     assert_eq!(resolved.provenance, Provenance::Discovery);

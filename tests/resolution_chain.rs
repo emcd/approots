@@ -86,14 +86,14 @@ fn fail_on_absent_explicit_names_source() {
 
 #[test]
 fn fail_on_absent_discovery_outside_repo() {
-    let start = temp_dir("chain-no-repo");
+    let origin = temp_dir("chain-no-repo");
     let resolver = Resolver::new("fixture-app")
         .expect("resolver")
         .register_vcs(approots::VcsDiscovererGit)
         .expect("register vcs")
         .assign_resolver_entries(vec![failing(EntrySource::Discovery)]);
     let error = resolver
-        .resolve(DirectoryClass::State, None, Some(&start))
+        .resolve(DirectoryClass::State, None, Some(&origin))
         .expect_err("absent discovery under Fail");
     assert!(matches!(
         error,
@@ -186,7 +186,7 @@ fn earlier_discovery_failure_preempts_later_malformed_env() {
     // Reach order: the earlier Discovery entry fails (absent
     // under Fail) before the later declared-env entry is ever
     // evaluated, so the malformed env value cannot surface.
-    let start = temp_dir("chain-early-fail");
+    let origin = temp_dir("chain-early-fail");
     let resolver = Resolver::new("fixture-app")
         .expect("resolver")
         .register_vcs(approots::VcsDiscovererGit)
@@ -202,7 +202,7 @@ fn earlier_discovery_failure_preempts_later_malformed_env() {
             entry(EntrySource::AppvarDirectory),
         ]);
     let error = resolver
-        .resolve(DirectoryClass::State, None, Some(&start))
+        .resolve(DirectoryClass::State, None, Some(&origin))
         .expect_err("earlier discovery failure wins");
     assert!(matches!(
         error,
@@ -263,7 +263,7 @@ fn terminus_present_invalid_root_is_refused_at_reach() {
             matches!(
                 error,
                 ResolutionError::EmptyPath
-                    | ResolutionError::RelativeStartDirectory(_)
+                    | ResolutionError::RelativeOriginDirectory(_)
             ),
             "unexpected error: {error:?}"
         );
@@ -286,7 +286,7 @@ fn empty_chain_reaches_terminus_immediately() {
     assert_eq!(root.path, fallback);
 }
 
-/// A discoverer recording invocations, returning the start
+/// A discoverer recording invocations, returning the origin
 /// directory as its base.
 #[derive(Debug, Clone, Default)]
 struct RecordingDiscoverer {
@@ -309,12 +309,12 @@ impl VcsDiscoverer for RecordingDiscoverer {
 
     fn discover(
         &self,
-        start: &Path,
+        origin: &Path,
         _args: &BTreeMap<String, String>,
     ) -> Result<Option<DiscoveredBase>, ResolutionError> {
-        self.calls.lock().expect("calls").push(start.to_path_buf());
+        self.calls.lock().expect("calls").push(origin.to_path_buf());
         Ok(Some(DiscoveredBase {
-            path: start.to_path_buf(),
+            path: origin.to_path_buf(),
             provenance: Provenance::Discovery,
         }))
     }
@@ -541,7 +541,7 @@ fn family_earlier_discovery_error_preempts_later_malformed_env() {
     // returns a typed EXECUTION error, which propagates before
     // the later gap's malformed environment value is ever
     // evaluated (no EmptyPath from the unreached State gap).
-    let start = temp_dir("chain-family-early-error");
+    let origin = temp_dir("chain-family-early-error");
     let resolver = Resolver::new("fixture-app")
         .expect("resolver")
         .register_vcs(FailingDiscoverer)
@@ -551,7 +551,7 @@ fn family_earlier_discovery_error_preempts_later_malformed_env() {
             Environment::empty().with("MYAPP_STATE_DIRECTORY", ""),
         );
     let error = resolver
-        .resolve_family(&PartialRoots::default(), Some(&start))
+        .resolve_family(&PartialRoots::default(), Some(&origin))
         .expect_err("earlier gap execution failure wins");
     assert!(matches!(error, ResolutionError::GitFailed(_)));
 }

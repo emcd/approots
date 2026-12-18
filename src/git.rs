@@ -28,7 +28,7 @@ pub(crate) fn discover_checkout(
     origin: &Path,
 ) -> Result<GitCheckout, ResolutionError> {
     if !origin.is_absolute() {
-        return Err(ResolutionError::RelativeStartDirectory(
+        return Err(ResolutionError::RelativeOriginDirectory(
             origin.to_path_buf(),
         ));
     }

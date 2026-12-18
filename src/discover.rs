@@ -202,7 +202,7 @@ impl VcsDiscoverer for VcsDiscovererGit {
     ) -> Result<Option<DiscoveredBase>, ResolutionError> {
         let scope = Self::scope_of(args)?;
         if !origin.is_absolute() {
-            return Err(ResolutionError::RelativeStartDirectory(
+            return Err(ResolutionError::RelativeOriginDirectory(
                 origin.to_path_buf(),
             ));
         }
@@ -306,7 +306,7 @@ impl DevfileDiscoverer for DevfileDiscovererCargo {
         application: &str,
     ) -> Result<Option<DiscoveredBase>, ResolutionError> {
         if !origin.is_absolute() {
-            return Err(ResolutionError::RelativeStartDirectory(
+            return Err(ResolutionError::RelativeOriginDirectory(
                 origin.to_path_buf(),
             ));
         }

@@ -221,7 +221,7 @@ fn invalid_exact_with_valid_base_errors() {
             .env_base(DirectoryClass::State, BASE_VAR)
             .resolve(DirectoryClass::State, None, None)
             .expect_err("malformed exact refused");
-        assert!(matches!(error, ResolutionError::RelativeStartDirectory(_)));
+        assert!(matches!(error, ResolutionError::RelativeOriginDirectory(_)));
         return;
     }
     assert_child_ok(
@@ -267,7 +267,7 @@ fn explicit_beats_and_masks_env() {
     const VAR: &str = "APPROOTS_TEST_ENV_MASKED";
     const CASE: &str = "mask";
     if is_child(CASE) {
-        // Same-kind malformed value is never read: no start, no
+        // Same-kind malformed value is never read: no origin, no
         // error, explicit wins.
         let explicit = PathBuf::from(var("APPROOTS_ENV_BASE"));
         let root = state_resolver(VAR)
@@ -340,26 +340,26 @@ fn whitespace_value_validates_as_relative() {
     const CASE: &str = "space";
     if is_child(CASE) {
         // Whitespace-only is non-empty: it validates as a relative
-        // value, joining against start or erroring without one.
-        let start = PathBuf::from(var("APPROOTS_ENV_BASE"));
+        // value, joining against origin or erroring without one.
+        let origin = PathBuf::from(var("APPROOTS_ENV_BASE"));
         let root = state_resolver(VAR)
-            .resolve(DirectoryClass::State, None, Some(&start))
-            .expect("whitespace joins start");
-        assert_eq!(root.path, start.join("  "));
+            .resolve(DirectoryClass::State, None, Some(&origin))
+            .expect("whitespace joins origin");
+        assert_eq!(root.path, origin.join("  "));
         assert_eq!(root.provenance, Provenance::AppvarDirectory);
         let error = state_resolver(VAR)
             .resolve(DirectoryClass::State, None, None)
-            .expect_err("whitespace needs start");
-        assert!(matches!(error, ResolutionError::RelativeStartDirectory(_)));
+            .expect_err("whitespace needs origin");
+        assert!(matches!(error, ResolutionError::RelativeOriginDirectory(_)));
         return;
     }
-    let start = temp_dir("env-space");
+    let origin = temp_dir("env-space");
     assert_child_ok(
         spawn_self(
             "whitespace_value_validates_as_relative",
             CASE,
             &[
-                ("APPROOTS_ENV_BASE".to_string(), string(start)),
+                ("APPROOTS_ENV_BASE".to_string(), string(origin)),
                 (VAR.to_string(), Some(OsString::from("  "))),
             ],
         ),
@@ -462,16 +462,16 @@ fn single_argument_validation_runs_when_env_wins() {
 }
 
 #[test]
-fn env_without_start_supplies_absolute() {
-    const VAR: &str = "APPROOTS_TEST_ENV_NOSTART";
-    const CASE: &str = "no-start";
+fn env_without_origin_supplies_absolute() {
+    const VAR: &str = "APPROOTS_TEST_ENV_NOORIGIN";
+    const CASE: &str = "no-origin";
     if is_child(CASE) {
-        // No start, no discovery possible: absolute environment
+        // No origin, no discovery possible: absolute environment
         // value still supplies the root instead of the fallback.
         let base = PathBuf::from(var("APPROOTS_ENV_BASE"));
         let root = state_resolver(VAR)
             .resolve(DirectoryClass::State, None, None)
-            .expect("env root without start");
+            .expect("env root without origin");
         assert_eq!(root.path, base);
         assert_eq!(root.provenance, Provenance::AppvarDirectory);
         return;
@@ -479,14 +479,14 @@ fn env_without_start_supplies_absolute() {
     let base = temp_dir("env-nostart");
     assert_child_ok(
         spawn_self(
-            "env_without_start_supplies_absolute",
+            "env_without_origin_supplies_absolute",
             CASE,
             &[
                 ("APPROOTS_ENV_BASE".to_string(), string(base.clone())),
                 (VAR.to_string(), string(base)),
             ],
         ),
-        "no-start",
+        "no-origin",
     );
 }
 

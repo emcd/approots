@@ -19,7 +19,7 @@ impl LayeredRoots {
     /// # Errors
     ///
     /// Returns [`ResolutionError::EmptyPath`] for an empty list or an
-    /// empty element, and [`ResolutionError::RelativeStartDirectory`]
+    /// empty element, and [`ResolutionError::RelativeOriginDirectory`]
     /// for a non-absolute layer.
     pub fn new(
         layers: impl IntoIterator<Item = PathBuf>,
@@ -32,7 +32,7 @@ impl LayeredRoots {
         }
         for layer in &layers {
             if !layer.is_absolute() {
-                return Err(ResolutionError::RelativeStartDirectory(
+                return Err(ResolutionError::RelativeOriginDirectory(
                     layer.clone(),
                 ));
             }

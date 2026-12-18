@@ -99,7 +99,7 @@ impl LocalStructure {
 /// # Errors
 ///
 /// Returns [`ResolutionError::EmptyPath`] for an empty base,
-/// [`ResolutionError::RelativeStartDirectory`] for a relative base,
+/// [`ResolutionError::RelativeOriginDirectory`] for a relative base,
 /// [`ResolutionError::InvalidName`] for an invalid application name,
 /// structure segment, or Windows root shape.
 pub fn local_root(

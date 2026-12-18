@@ -1,5 +1,5 @@
 //! `GIT_CEILING_DIRECTORIES` honoring: approots discovery must
-//! match Git's own ceiling algorithm (the start directory is
+//! match Git's own ceiling algorithm (the origin directory is
 //! always checked; ascent stops before entering any
 //! ceiling-listed ancestor). Every case runs in a spawned child
 //! with a fixture-owned live environment (theory: never mutate
@@ -19,15 +19,15 @@ use approots::{DirectoryClass, Environment, Provenance, ResolutionError};
 
 use common::*;
 
-/// Direct-Git oracle: `rev-parse --show-toplevel` from `start`
+/// Direct-Git oracle: `rev-parse --show-toplevel` from `origin`
 /// under the library's scrub policy (GIT_* blast,
 /// `GIT_CONFIG_NOSYSTEM=1`, explicit cwd), re-applying the LIVE
 /// ceiling verbatim exactly as the library spawn does.
-fn oracle_found(start: &Path) -> bool {
+fn oracle_found(origin: &Path) -> bool {
     let mut command = Command::new("git");
     command
         .args(["rev-parse", "--show-toplevel"])
-        .current_dir(start);
+        .current_dir(origin);
     let mut ceiling = None;
     for (key, value) in std::env::vars_os() {
         if key == "GIT_CEILING_DIRECTORIES" {
@@ -45,12 +45,12 @@ fn oracle_found(start: &Path) -> bool {
 }
 
 fn child_resolve(
-    start: &Path,
+    origin: &Path,
 ) -> Result<approots::ResolvedRoot, ResolutionError> {
     git_resolver("fixture-app").resolve(
         DirectoryClass::State,
         None,
-        Some(start),
+        Some(origin),
     )
 }
 
@@ -59,7 +59,7 @@ fn ceiling_oracle_parity() {
     const CASE: &str = "ceiling-oracle";
     const TEST: &str = "ceiling_oracle_parity";
     if is_child(CASE) {
-        let start = PathBuf::from(var("APPROOTS_CEIL_START"));
+        let origin = PathBuf::from(var("APPROOTS_CEIL_ORIGIN"));
         let expect = var("APPROOTS_CEIL_EXPECT");
         let root = PathBuf::from(var("APPROOTS_CEIL_ROOT"));
         match expect.as_str() {
@@ -67,8 +67,8 @@ fn ceiling_oracle_parity() {
             // discovery agrees (found via Discovery, or genuine
             // absence falling through past the repository).
             "oracle" => {
-                let oracle = oracle_found(&start);
-                let resolved = child_resolve(&start);
+                let oracle = oracle_found(&origin);
+                let resolved = child_resolve(&origin);
                 match resolved {
                     Ok(found) => {
                         assert!(oracle, "approots found but oracle refused");
@@ -87,8 +87,9 @@ fn ceiling_oracle_parity() {
                 }
             },
             "found" => {
-                assert!(oracle_found(&start), "oracle must find the repo");
-                let resolved = child_resolve(&start).expect("discovery finds");
+                assert!(oracle_found(&origin), "oracle must find the repo");
+                let resolved =
+                    child_resolve(&origin).expect("discovery finds");
                 assert_eq!(resolved.provenance, Provenance::Discovery);
                 assert_eq!(
                     resolved.path,
@@ -96,8 +97,8 @@ fn ceiling_oracle_parity() {
                 );
             },
             "absent" => {
-                assert!(!oracle_found(&start), "oracle must refuse");
-                let resolved = child_resolve(&start)
+                assert!(!oracle_found(&origin), "oracle must refuse");
+                let resolved = child_resolve(&origin)
                     .expect("genuine absence falls through");
                 assert_ne!(resolved.provenance, Provenance::Discovery);
                 assert!(
@@ -107,7 +108,7 @@ fn ceiling_oracle_parity() {
                 );
             },
             "unsupported" => {
-                let error = child_resolve(&start)
+                let error = child_resolve(&origin)
                     .expect_err("submodule stays typed-unsupported");
                 assert!(
                     matches!(error, ResolutionError::UnsupportedTopology(_)),
@@ -151,7 +152,7 @@ fn ceiling_oracle_parity() {
 
     let above_repo = repo.parent().expect("repo parent").to_path_buf();
     let scenarios: Vec<(&str, PathBuf, Option<PathBuf>, &str, PathBuf)> = vec![
-        // (label, start, ceiling, expect, root)
+        // (label, origin, ceiling, expect, root)
         (
             "above-root",
             nested.clone(),
@@ -174,14 +175,14 @@ fn ceiling_oracle_parity() {
             repo.clone(),
         ),
         (
-            "ceiling-is-start",
+            "ceiling-is-origin",
             nested.clone(),
             Some(nested.clone()),
             "found",
             repo.clone(),
         ),
         (
-            "start-is-root",
+            "origin-is-root",
             repo.clone(),
             Some(repo.clone()),
             "found",
@@ -226,11 +227,11 @@ fn ceiling_oracle_parity() {
     ];
 
     let home = fixture_home();
-    for (label, start, ceiling, expect, root) in &scenarios {
+    for (label, origin, ceiling, expect, root) in &scenarios {
         let mut vars: Vec<(String, Option<std::ffi::OsString>)> = vec![
             (
-                "APPROOTS_CEIL_START".to_string(),
-                Some(start.as_os_str().to_os_string()),
+                "APPROOTS_CEIL_ORIGIN".to_string(),
+                Some(origin.as_os_str().to_os_string()),
             ),
             (
                 "APPROOTS_CEIL_EXPECT".to_string(),
@@ -272,7 +273,7 @@ fn ceiling_oracle_parity() {
     ] {
         let vars: Vec<(String, Option<std::ffi::OsString>)> = vec![
             (
-                "APPROOTS_CEIL_START".to_string(),
+                "APPROOTS_CEIL_ORIGIN".to_string(),
                 Some(nested.as_os_str().to_os_string()),
             ),
             (
@@ -302,13 +303,13 @@ fn supplied_ceiling_never_reaches_subprocess() {
     const TEST: &str = "supplied_ceiling_never_reaches_subprocess";
     if is_child(CASE) {
         let repo = PathBuf::from(var("APPROOTS_CEIL_REPO"));
-        let start = PathBuf::from(var("APPROOTS_CEIL_START"));
+        let origin = PathBuf::from(var("APPROOTS_CEIL_ORIGIN"));
         // The snapshot carries a ceiling at the repository root
-        // that WOULD hide the repository from this nested start
+        // that WOULD hide the repository from this nested origin
         // if it ever reached the subprocess; the live environment
         // has the variable removed, so discovery must find the
         // checkout normally. (Starting AT the root could not
-        // distinguish the cases: Git always checks the start
+        // distinguish the cases: Git always checks the origin
         // directory itself, ceiling or not.)
         let resolver = git_resolver("fixture-app").assign_environment(
             Environment::empty()
@@ -319,7 +320,7 @@ fn supplied_ceiling_never_reaches_subprocess() {
                 .with("HOME", "/home/fixture"),
         );
         let resolved = resolver
-            .resolve(DirectoryClass::State, None, Some(&start))
+            .resolve(DirectoryClass::State, None, Some(&origin))
             .expect("snapshot ceiling is inert");
         assert_eq!(resolved.provenance, Provenance::Discovery);
         assert_eq!(resolved.path, repo.join(".auxiliary/state/fixture-app"));
@@ -334,7 +335,7 @@ fn supplied_ceiling_never_reaches_subprocess() {
             Some(repo.as_os_str().to_os_string()),
         ),
         (
-            "APPROOTS_CEIL_START".to_string(),
+            "APPROOTS_CEIL_ORIGIN".to_string(),
             Some(nested.as_os_str().to_os_string()),
         ),
         ("GIT_CEILING_DIRECTORIES".to_string(), None),

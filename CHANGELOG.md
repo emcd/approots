@@ -34,11 +34,12 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
   must add the fields or spread `..Default::default()`.
   Exhaustive matches need new arms.
 - **BREAKING**: `Resolver::resolve_partially_explicit` is renamed
-  to `resolve_family`, and the `local_structure` builder is
-  renamed to `assign_local_structure`, matching the other
-  `assign_*` builders. The `start` parameter of `resolve`,
-  `resolve_family`, and the discoverer traits is renamed to
-  `origin` (parameter name only; calls are positional).
+  to `resolve_family`, the `local_structure` builder is
+  renamed to `assign_local_structure` (matching the other
+  `assign_*` builders), and `ResolutionError::RelativeStartDirectory`
+  is renamed to `RelativeOriginDirectory`. The `start` parameter
+  of `resolve`, `resolve_family`, and the discoverer traits is
+  renamed to `origin` (parameter name only; calls are positional).
 - Default-chain reach extension: user-tier absence now reaches
   the site tier instead of terminating. A supplied empty
   environment therefore resolves site constants on Linux/macOS

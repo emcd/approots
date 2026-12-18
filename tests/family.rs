@@ -57,7 +57,7 @@ fn family_all_filled_validates_without_executing() {
         .expect("register devfile")
         .discoverer_argument(DiscovererGenus::Devfile, "bogus", "1");
     let (partial, paths) = filled_family("family-valid");
-    let base = temp_dir("family-start");
+    let base = temp_dir("family-origin");
     let bundle = resolver
         .resolve_family(&partial, Some(&base))
         .expect("all filled");
@@ -79,7 +79,7 @@ fn family_all_filled_validates_without_executing() {
 #[test]
 fn family_gaps_fill_through_discovery() {
     // Only State supplied; the rest run the normal chain. With the
-    // Cargo discoverer and a fixture start, gaps resolve through the
+    // Cargo discoverer and a fixture origin, gaps resolve through the
     // standalone upward search as Discovery.
     let outer = temp_dir("family-gaps");
     fs::write(
@@ -118,8 +118,8 @@ fn family_gaps_fill_through_discovery() {
 }
 
 #[test]
-fn family_gaps_without_start_fall_back_to_platform() {
-    // No start and no discoverers: gaps fall back to platform roots
+fn family_gaps_without_origin_fall_back_to_platform() {
+    // No origin and no discoverers: gaps fall back to platform roots
     // without consulting ambient state; a bad argument bag still
     // errors instead of falling through silently.
     let state = temp_dir("family-nostart");
@@ -156,8 +156,8 @@ fn family_gaps_without_start_fall_back_to_platform() {
 }
 
 #[test]
-fn family_registered_discoverer_never_runs_without_start() {
-    // A valid registered discoverer with all gaps and no start:
+fn family_registered_discoverer_never_runs_without_origin() {
+    // A valid registered discoverer with all gaps and no origin:
     // discovery must not execute (zero counter) and every kind
     // reports platform provenance. Catches an ambient-origin mutant
     // that falls back to the process working directory.
@@ -183,7 +183,7 @@ fn family_registered_discoverer_never_runs_without_start() {
     assert_eq!(
         executions.load(Ordering::SeqCst),
         0,
-        "discovery executed without a start directory"
+        "discovery executed without a origin directory"
     );
     assert!(
         validations.load(Ordering::SeqCst) > 0,
@@ -305,7 +305,7 @@ fn local_root_refuses_unresolved_bases() {
         approots::ResolvedRoot { path, provenance }
     };
     // Empty and relative bases are typed refusals, never propagated
-    // relative roots: local_root takes no explicit start directory.
+    // relative roots: local_root takes no explicit origin directory.
     assert!(matches!(
         local_root(
             &base(PathBuf::new(), Provenance::ExplicitBase),
@@ -322,7 +322,7 @@ fn local_root_refuses_unresolved_bases() {
             "fixture-app",
             &structure,
         ),
-        Err(ResolutionError::RelativeStartDirectory(_))
+        Err(ResolutionError::RelativeOriginDirectory(_))
     ));
     #[cfg(windows)]
     {
@@ -351,7 +351,7 @@ fn local_root_refuses_unresolved_bases() {
 
 #[test]
 fn platform_tier_never_applies_local_structure() {
-    // With no discoverers, a non-repository start resolves the
+    // With no discoverers, a non-repository origin resolves the
     // platform root exactly once namespaced: no `.auxiliary` segment
     // is ever applied on the platform tier.
     let plain = temp_dir("platform-tier");
@@ -380,13 +380,13 @@ fn platform_tier_never_applies_local_structure() {
 
 #[test]
 fn discovery_ignores_process_working_directory() {
-    // Child mode: resolve a fixed start under a foreign cwd.
-    if let Ok(start) = std::env::var("APPROOTS_CWD_CHILD") {
-        let start = PathBuf::from(&start);
+    // Child mode: resolve a fixed origin under a foreign cwd.
+    if let Ok(origin) = std::env::var("APPROOTS_CWD_CHILD") {
+        let origin = PathBuf::from(&origin);
         let expected =
             PathBuf::from(std::env::var("APPROOTS_CWD_EXPECT").expect("base"));
         let resolved = git_resolver("fixture-app")
-            .resolve(DirectoryClass::State, None, Some(&start))
+            .resolve(DirectoryClass::State, None, Some(&origin))
             .expect("child resolve");
         assert_eq!(
             resolved.path,

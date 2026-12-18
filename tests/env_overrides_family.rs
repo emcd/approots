@@ -17,7 +17,7 @@ use approots::{
 use common::*;
 
 /// A discoverer that records every invocation, so tests can prove
-/// discovery did or did not run. Returns the start directory itself
+/// discovery did or did not run. Returns the origin directory itself
 /// as the discovered base.
 #[derive(Debug, Clone, Default)]
 struct RecordingDiscoverer {
@@ -40,12 +40,12 @@ impl VcsDiscoverer for RecordingDiscoverer {
 
     fn discover(
         &self,
-        start: &Path,
+        origin: &Path,
         _args: &BTreeMap<String, String>,
     ) -> Result<Option<DiscoveredBase>, ResolutionError> {
-        self.calls.lock().expect("calls").push(start.to_path_buf());
+        self.calls.lock().expect("calls").push(origin.to_path_buf());
         Ok(Some(DiscoveredBase {
-            path: start.to_path_buf(),
+            path: origin.to_path_buf(),
             provenance: Provenance::Discovery,
         }))
     }
@@ -157,7 +157,7 @@ fn family_gap_fills_from_env() {
             .expect("family bundle");
         assert_eq!(bundle.state.path, state);
         assert_eq!(bundle.state.provenance, Provenance::AppvarDirectory);
-        // Other gaps fall back to platform with no start.
+        // Other gaps fall back to platform with no origin.
         assert_eq!(bundle.cache.provenance, Provenance::DefaultUserDirectory);
         return;
     }
@@ -218,7 +218,7 @@ fn family_duplicate_declaration_fails_before_discovery() {
     const CASE: &str = "bad-gap";
     if is_child(CASE) {
         use approots::PartialRoots;
-        let start = PathBuf::from(var("APPROOTS_ENV_BASE"));
+        let origin = PathBuf::from(var("APPROOTS_ENV_BASE"));
         // Discovery would succeed here (a real checkout), so a
         // typed refusal proves declaration checks run before any
         // gap discovery work.
@@ -228,7 +228,7 @@ fn family_duplicate_declaration_fails_before_discovery() {
                 DirectoryClass::Cache,
                 "APPROOTS_TEST_ENV_BADGAP_TWO",
             )
-            .resolve_family(&PartialRoots::default(), Some(&start))
+            .resolve_family(&PartialRoots::default(), Some(&origin))
             .expect_err("duplicate gap declaration refused");
         assert!(matches!(error, ResolutionError::DuplicateEnvDeclaration(_)));
         return;
@@ -245,28 +245,28 @@ fn family_duplicate_declaration_fails_before_discovery() {
 }
 
 #[test]
-fn family_malformed_relative_without_start_errors() {
-    const VAR: &str = "APPROOTS_TEST_ENV_NOSTARTREL";
-    const CASE: &str = "no-start-rel";
+fn family_malformed_relative_without_origin_errors() {
+    const VAR: &str = "APPROOTS_TEST_ENV_NOORIGINREL";
+    const CASE: &str = "no-origin-rel";
     if is_child(CASE) {
         use approots::PartialRoots;
-        // No start and a relative value: the typed refusal returns
+        // No origin and a relative value: the typed refusal returns
         // instead of the platform fallback.
         let error = Resolver::new("fixture-app")
             .expect("resolver")
             .env_directory(DirectoryClass::Cache, VAR)
             .resolve_family(&PartialRoots::default(), None)
-            .expect_err("relative without start refused");
-        assert!(matches!(error, ResolutionError::RelativeStartDirectory(_)));
+            .expect_err("relative without origin refused");
+        assert!(matches!(error, ResolutionError::RelativeOriginDirectory(_)));
         return;
     }
     assert_child_ok(
         spawn_self(
-            "family_malformed_relative_without_start_errors",
+            "family_malformed_relative_without_origin_errors",
             CASE,
             &[(VAR.to_string(), Some(OsString::from("rel/garbage")))],
         ),
-        "no-start-rel",
+        "no-origin-rel",
     );
 }
 
@@ -349,7 +349,7 @@ fn some_masks_malformed_same_kind_env() {
                 ("APPROOTS_ENV_BASE".to_string(), string(complete.clone())),
                 (
                     VAR.to_string(),
-                    Some(OsString::from("rel/garbage-no-start")),
+                    Some(OsString::from("rel/garbage-no-origin")),
                 ),
                 (
                     "APPROOTS_TEST_ENV_BADBASE".to_string(),
@@ -433,13 +433,13 @@ fn earlier_gap_discovers_before_later_malformed_env() {
         );
         return;
     }
-    let start = temp_dir("env-barrier");
+    let origin = temp_dir("env-barrier");
     assert_child_ok(
         spawn_self(
             "earlier_gap_discovers_before_later_malformed_env",
             CASE,
             &[
-                ("APPROOTS_ENV_BASE".to_string(), string(start)),
+                ("APPROOTS_ENV_BASE".to_string(), string(origin)),
                 (VAR.to_string(), Some(OsString::from(""))),
             ],
         ),

@@ -27,7 +27,7 @@ fn supplied_resolution_uses_absolute_base_only() {
     assert!(!resolved.path.exists(), "resolution creates nothing");
     assert!(matches!(
         supplied_root(Path::new("relative"), DirectoryClass::State),
-        Err(ResolutionError::RelativeStartDirectory(_))
+        Err(ResolutionError::RelativeOriginDirectory(_))
     ));
     assert!(matches!(
         supplied_root(Path::new(""), DirectoryClass::State),
@@ -270,7 +270,7 @@ fn explicit_dotdot_is_preserved_and_platform_validates() {
     assert!(approots::platform_root("a/b", DirectoryClass::State).is_err());
     assert!(approots::platform_root("My App", DirectoryClass::Cache).is_ok());
 
-    // A missing start directory is a typed Git failure, not a silent
+    // A missing origin directory is a typed Git failure, not a silent
     // platform fallback and not a missing executable.
     let missing = base.join("does-not-exist");
     assert!(matches!(
@@ -645,7 +645,7 @@ fn xdg_provenance_comes_from_one_snapshot() {
 
 #[cfg(unix)]
 #[test]
-fn symlink_dotdot_start_keeps_semantic_resolution() {
+fn symlink_dotdot_origin_keeps_semantic_resolution() {
     // alias -> repo/sub; starting at alias/.. names the repo root to
     // the OS but lexically pops to the alias parent, which is not a
     // checkout at all. Discovery must still anchor at the real repo.
@@ -654,9 +654,9 @@ fn symlink_dotdot_start_keeps_semantic_resolution() {
     let parent = temp_dir("symlink-dd-parent");
     let alias = parent.join("alias");
     std::os::unix::fs::symlink(repo.join("sub"), &alias).expect("alias");
-    let start = alias.join("..");
+    let origin = alias.join("..");
     let resolved = git_resolver("fixture-app")
-        .resolve(DirectoryClass::State, None, Some(&start))
+        .resolve(DirectoryClass::State, None, Some(&origin))
         .expect("discover");
     assert_eq!(resolved.path, repo.join(".auxiliary/state/fixture-app"));
     assert_eq!(resolved.provenance, Provenance::Discovery);
@@ -694,9 +694,9 @@ fn exotic_checkout_names_survive_discovery() {
     let alias_parent = temp_dir("alias-dd-parent");
     let alias = alias_parent.join("alias");
     std::os::unix::fs::symlink(&repo, &alias).expect("alias link");
-    let start = alias.join("a/../");
+    let origin = alias.join("a/../");
     let resolved = git_resolver("fixture-app")
-        .resolve(DirectoryClass::State, None, Some(&start))
+        .resolve(DirectoryClass::State, None, Some(&origin))
         .expect("alias dotdot");
     assert_eq!(resolved.path, repo.join(".auxiliary/state/fixture-app"));
 }

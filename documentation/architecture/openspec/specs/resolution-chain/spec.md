@@ -81,7 +81,7 @@ The library SHALL let callers assign `assign_terminus(Terminus)`; terminus SHALL
 #### Scenario: Present terminus root is shape-validated at reach
 
 - **WHEN** chain exhaustion reaches `Terminus::Present` carrying a relative or empty path
-- **THEN** resolution returns the corresponding typed refusal (`RelativeStartDirectory` / `EmptyPath`) and never returns the invalid root; a valid root is returned byte-identically with its caller-chosen provenance
+- **THEN** resolution returns the corresponding typed refusal (`RelativeOriginDirectory` / `EmptyPath`) and never returns the invalid root; a valid root is returned byte-identically with its caller-chosen provenance
 
 ### Requirement: Capture eligibility and validation ordering
 

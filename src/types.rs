@@ -324,7 +324,7 @@ pub enum ResolutionError {
     /// A supplied path was empty.
     EmptyPath,
     /// An origin directory was not absolute.
-    RelativeStartDirectory(PathBuf),
+    RelativeOriginDirectory(PathBuf),
     /// A name failed the token grammar.
     InvalidName(String),
     /// The `git` executable could not be run.
@@ -428,7 +428,7 @@ pub(crate) fn validate_root_shape(path: &Path) -> Result<(), ResolutionError> {
     }
     refuse_windows_ambient_shape(path)?;
     if !path.is_absolute() {
-        return Err(ResolutionError::RelativeStartDirectory(
+        return Err(ResolutionError::RelativeOriginDirectory(
             path.to_path_buf(),
         ));
     }
@@ -439,7 +439,7 @@ impl Display for ResolutionError {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::EmptyPath => write!(formatter, "supplied path is empty"),
-            Self::RelativeStartDirectory(path) => write!(
+            Self::RelativeOriginDirectory(path) => write!(
                 formatter,
                 "origin directory {} is not absolute",
                 path.display()

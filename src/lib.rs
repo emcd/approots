@@ -54,7 +54,7 @@ use crate::types::{refuse_windows_ambient_shape, validate_root_shape};
 ///
 /// # Errors
 ///
-/// Returns [`ResolutionError::RelativeStartDirectory`] when `base` is
+/// Returns [`ResolutionError::RelativeOriginDirectory`] when `base` is
 /// not absolute and [`ResolutionError::EmptyPath`] when it is empty.
 pub fn supplied_root(
     base: &Path,
@@ -64,7 +64,7 @@ pub fn supplied_root(
         return Err(ResolutionError::EmptyPath);
     }
     if !base.is_absolute() {
-        return Err(ResolutionError::RelativeStartDirectory(
+        return Err(ResolutionError::RelativeOriginDirectory(
             base.to_path_buf(),
         ));
     }
@@ -778,12 +778,12 @@ impl Resolver {
             Ok(explicit.to_path_buf())
         } else {
             let Some(origin) = origin else {
-                return Err(ResolutionError::RelativeStartDirectory(
+                return Err(ResolutionError::RelativeOriginDirectory(
                     explicit.to_path_buf(),
                 ));
             };
             if !origin.is_absolute() {
-                return Err(ResolutionError::RelativeStartDirectory(
+                return Err(ResolutionError::RelativeOriginDirectory(
                     origin.to_path_buf(),
                 ));
             }
@@ -860,7 +860,7 @@ mod env_capture_tests {
     static STATE_VAR: &str = "APPROOTS_TEST_CAPTURE_STATE";
     static CACHE_VAR: &str = "APPROOTS_TEST_CAPTURE_CACHE";
     static BOTH_VAR: &str = "APPROOTS_TEST_CAPTURE_BOTH";
-    static START_VAR: &str = "APPROOTS_TEST_CAPTURE_START";
+    static ORIGIN_VAR: &str = "APPROOTS_TEST_CAPTURE_ORIGIN";
     static CHILD_FLAG: &str = "APPROOTS_CAPTURE_CHILD";
 
     // The single inline test this crate carries: capture-once is
@@ -891,7 +891,7 @@ mod env_capture_tests {
             .env(STATE_VAR, capture_dir(&unique, "state"))
             .env(CACHE_VAR, capture_dir(&unique, "cache"))
             .env(BOTH_VAR, capture_dir(&unique, "both"))
-            .env(START_VAR, capture_dir(&unique, "origin"))
+            .env(ORIGIN_VAR, capture_dir(&unique, "origin"))
             .output()
             .expect("spawn capture child");
         assert!(
@@ -910,7 +910,7 @@ mod env_capture_tests {
     fn child_body() {
         ENV_CAPTURE_READS.store(0, Ordering::SeqCst);
         let origin =
-            PathBuf::from(std::env::var_os(START_VAR).expect("origin var"));
+            PathBuf::from(std::env::var_os(ORIGIN_VAR).expect("origin var"));
         let recorder = RecordingDiscoverer::default();
         let discovered = recorder.calls.clone();
         let resolver = Resolver::new("fixture-app")
